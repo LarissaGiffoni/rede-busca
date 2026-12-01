@@ -6,6 +6,7 @@ type PrivacyAnswerFieldProps = {
   id: string
   label: string
   answer: SensitiveAnswer
+  error?: string
   onChange: (answer: SensitiveAnswer) => void
 }
 
@@ -13,6 +14,7 @@ function PrivacyAnswerField({
   id,
   label,
   answer,
+  error,
   onChange,
 }: PrivacyAnswerFieldProps) {
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -20,13 +22,15 @@ function PrivacyAnswerField({
   }
 
   return (
-    <FormField label={label} htmlFor={id}>
+    <FormField label={label} htmlFor={id} error={error}>
       <textarea
         id={id}
         className="question-control question-textarea"
         rows={3}
         value={answer.value}
         disabled={answer.preferNotToSay}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
         onChange={handleChange}
       />
       <label className="question-check-line private-answer-toggle">

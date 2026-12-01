@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, LockKeyhole } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
+import { ApiError } from '../services/api'
+import { publishQuestionnaire } from '../services/publications.service'
 import FormField from '../components/questionnaire/FormField'
 import PhotoPicker from '../components/questionnaire/PhotoPicker'
 import PrivacyAnswerField from '../components/questionnaire/PrivacyAnswerField'
@@ -16,6 +19,16 @@ import {
 } from '../types/questionnaire'
 
 type FieldErrors = Record<string, string>
+
+const stepFields: ReadonlyArray<ReadonlyArray<string>> = [
+  ['personName', 'age', 'height', 'physicalCharacteristics', 'distinguishingMarks'],
+  ['lastContactDate', 'lastContactTime', 'state', 'city', 'neighborhood', 'lastKnownAddress',
+    'clothing', 'circumstances', 'likelyTransport'],
+  ['healthConditions', 'continuousMedication', 'mobilityDifficulty', 'memoryOrDisorientation',
+    'disappearanceHistory', 'otherRelevantInformation'],
+  ['informantName', 'relationship', 'contactPhone', 'hasPoliceReport', 'policeReportNumber',
+    'responsibilityConfirmed', 'legalGuardianConsent'],
+] satisfies (keyof MissingPersonQuestionnaire)[][]
 
 const stateOptions = [
   'AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS',
@@ -79,6 +92,12 @@ function ReviewSection({
 
 function MissingPersonFormPage() {
   const navigate = useNavigate()
+  const { token, user, signIn } = useAuth()
+  const requestLock = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [published, setPublished] = useState(false)
+  const [renewSession, setRenewSession] = useState(false)
+  const [notice, setNotice] = useState('')
   const [step, setStep] = useState(0)
   const [answers, setAnswers] =
     useState<MissingPersonQuestionnaire>(initialQuestionnaire)
@@ -124,7 +143,10 @@ function MissingPersonFormPage() {
   ) => updateAnswer(key, value)
 
   const validateStep = () => {
-    const nextErrors: FieldErrors = {}
+    const currentFields = stepFields[step] ?? []
+    const nextErrors: FieldErrors = Object.fromEntries(
+      Object.entries(errors).filter(([field, value]) => value && !currentFields.includes(field)),
+    )
     if (step === 0) {
       if (!answers.personName.trim()) nextErrors.personName = 'Informe o nome completo.'
       const age = Number(answers.age)
@@ -174,26 +196,23 @@ function MissingPersonFormPage() {
     }
 
     setErrors(nextErrors)
-    return Object.keys(nextErrors).length === 0
+    return !currentFields.some(field => nextErrors[field])
   }
 
   const handleContinue = () => {
     if (!validateStep()) return
     setStep((current) => Math.min(current + 1, questionnaireSteps.length - 1))
-    setErrors({})
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const handleBack = () => {
     setStep((current) => Math.max(current - 1, 0))
-    setErrors({})
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const goToStep = (target: number) => {
-    if (target >= step) return
+    if (target >= step || requestLock.current) return
     setStep(target)
-    setErrors({})
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -254,6 +273,45 @@ function MissingPersonFormPage() {
     navigate('/dashboard')
   }
 
+  const handlePublish = async () => {
+    if (requestLock.current || published || renewSession) return
+    if (!token) {
+      setRenewSession(true)
+      return
+    }
+    requestLock.current = true
+    setBusy(true)
+    setNotice('')
+    try {
+      await publishQuestionnaire(answers, token)
+      setPublished(true)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400) {
+        const fieldErrors: FieldErrors = {}
+        let firstStep = step
+        for (const detail of error.details) {
+          const field = detail.field.replace(/^privateDetails\./, '').replace(/PreferNotToSay$/, '')
+          const target = stepFields.findIndex(fields => fields.includes(field))
+          if (target >= 0) {
+            fieldErrors[field] = detail.message
+            firstStep = Math.min(firstStep, target)
+          }
+        }
+        setErrors(fieldErrors)
+        setStep(firstStep)
+        setNotice(firstStep < step ? 'Revise os campos indicados antes de publicar.' : error.message)
+      } else if (error instanceof ApiError && error.status === 401) {
+        setRenewSession(true)
+        setNotice('Sua sessão expirou. Entre novamente para continuar com estas respostas.')
+      } else {
+        setNotice('Não foi possível confirmar a publicação. Confira sua conexão e verifique se o registro foi criado antes de tentar novamente.')
+      }
+    } finally {
+      requestLock.current = false
+      setBusy(false)
+    }
+  }
+
   const renderStep = () => {
     switch (step) {
       case 0:
@@ -297,21 +355,25 @@ function MissingPersonFormPage() {
                   aria-describedby={errors.age ? 'person-age-error' : undefined}
                 />
               </FormField>
-              <FormField label="Altura aproximada" htmlFor="person-height" hint="Ex.: 1,70 m">
+              <FormField label="Altura aproximada" htmlFor="person-height" error={errors.height} hint="Ex.: 1,70 m">
                 <input
                   id="person-height"
                   className="question-control"
                   maxLength={20}
+                  aria-invalid={Boolean(errors.height)}
+                  aria-describedby={errors.height ? 'person-height-error' : undefined}
                   value={answers.height}
                   onChange={(event) => updateAnswer('height', event.target.value)}
                 />
               </FormField>
             </div>
-            <FormField label="Características físicas" htmlFor="physical-characteristics">
+            <FormField label="Características físicas" htmlFor="physical-characteristics" error={errors.physicalCharacteristics}>
               <textarea
                 id="physical-characteristics"
                 className="question-control question-textarea"
                 rows={3}
+                aria-invalid={Boolean(errors.physicalCharacteristics)}
+                aria-describedby={errors.physicalCharacteristics ? 'physical-characteristics-error' : undefined}
                 value={answers.physicalCharacteristics}
                 onChange={(event) =>
                   updateAnswer('physicalCharacteristics', event.target.value)
@@ -321,13 +383,15 @@ function MissingPersonFormPage() {
             </FormField>
             <FormField
               label="Sinais particulares"
-              htmlFor="distinguishing-marks"
+              htmlFor="distinguishing-marks" error={errors.distinguishingMarks}
               hint="Tatuagens, cicatrizes, marcas de nascença ou outros detalhes."
             >
               <textarea
                 id="distinguishing-marks"
                 className="question-control question-textarea"
                 rows={3}
+                aria-invalid={Boolean(errors.distinguishingMarks)}
+                aria-describedby={errors.distinguishingMarks ? 'distinguishing-marks-error' : undefined}
                 value={answers.distinguishingMarks}
                 onChange={(event) =>
                   updateAnswer('distinguishingMarks', event.target.value)
@@ -428,37 +492,45 @@ function MissingPersonFormPage() {
                 <p>Este dado não será exibido na prévia pública.</p>
               </div>
             </div>
-            <FormField label="Último endereço conhecido" htmlFor="last-address">
+            <FormField label="Último endereço conhecido" htmlFor="last-address" error={errors.lastKnownAddress}>
               <input
                 id="last-address"
                 className="question-control"
                 autoComplete="off"
+                aria-invalid={Boolean(errors.lastKnownAddress)}
+                aria-describedby={errors.lastKnownAddress ? 'last-address-error' : undefined}
                 value={answers.lastKnownAddress}
                 onChange={(event) => updateAnswer('lastKnownAddress', event.target.value)}
               />
             </FormField>
-            <FormField label="Roupa utilizada" htmlFor="clothing">
+            <FormField label="Roupa utilizada" htmlFor="clothing" error={errors.clothing}>
               <textarea
                 id="clothing"
                 className="question-control question-textarea"
                 rows={2}
+                aria-invalid={Boolean(errors.clothing)}
+                aria-describedby={errors.clothing ? 'clothing-error' : undefined}
                 value={answers.clothing}
                 onChange={(event) => updateAnswer('clothing', event.target.value)}
               />
             </FormField>
-            <FormField label="Descrição das circunstâncias" htmlFor="circumstances">
+            <FormField label="Descrição das circunstâncias" htmlFor="circumstances" error={errors.circumstances}>
               <textarea
                 id="circumstances"
                 className="question-control question-textarea"
                 rows={4}
+                aria-invalid={Boolean(errors.circumstances)}
+                aria-describedby={errors.circumstances ? 'circumstances-error' : undefined}
                 value={answers.circumstances}
                 onChange={(event) => updateAnswer('circumstances', event.target.value)}
               />
             </FormField>
-            <FormField label="Meio de deslocamento provável" htmlFor="likely-transport">
+            <FormField label="Meio de deslocamento provável" htmlFor="likely-transport" error={errors.likelyTransport}>
               <select
                 id="likely-transport"
                 className="question-control"
+                aria-invalid={Boolean(errors.likelyTransport)}
+                aria-describedby={errors.likelyTransport ? 'likely-transport-error' : undefined}
                 value={answers.likelyTransport}
                 onChange={(event) =>
                   updateAnswer('likelyTransport', event.target.value as TransportMode | '')
@@ -487,36 +559,42 @@ function MissingPersonFormPage() {
               id="health-conditions"
               label="Condições de saúde"
               answer={answers.healthConditions}
+              error={errors.healthConditions}
               onChange={(value) => updateSensitiveAnswer('healthConditions', value)}
             />
             <PrivacyAnswerField
               id="continuous-medication"
               label="Uso de medicamentos contínuos"
               answer={answers.continuousMedication}
+              error={errors.continuousMedication}
               onChange={(value) => updateSensitiveAnswer('continuousMedication', value)}
             />
             <PrivacyAnswerField
               id="mobility-difficulty"
               label="Dificuldade de locomoção"
               answer={answers.mobilityDifficulty}
+              error={errors.mobilityDifficulty}
               onChange={(value) => updateSensitiveAnswer('mobilityDifficulty', value)}
             />
             <PrivacyAnswerField
               id="memory-orientation"
               label="Problemas de memória ou desorientação"
               answer={answers.memoryOrDisorientation}
+              error={errors.memoryOrDisorientation}
               onChange={(value) => updateSensitiveAnswer('memoryOrDisorientation', value)}
             />
             <PrivacyAnswerField
               id="disappearance-history"
               label="Histórico de desaparecimento"
               answer={answers.disappearanceHistory}
+              error={errors.disappearanceHistory}
               onChange={(value) => updateSensitiveAnswer('disappearanceHistory', value)}
             />
             <PrivacyAnswerField
               id="other-relevant"
               label="Outras informações relevantes"
               answer={answers.otherRelevantInformation}
+              error={errors.otherRelevantInformation}
               onChange={(value) => updateSensitiveAnswer('otherRelevantInformation', value)}
             />
           </>
@@ -531,27 +609,31 @@ function MissingPersonFormPage() {
                 24 horas para registrar um desaparecimento.
               </p>
             </div>
-            <FormField label="Nome do informante" htmlFor="informant-name">
+            <FormField label="Nome do informante" htmlFor="informant-name" error={errors.informantName}>
               <input
                 id="informant-name"
                 className="question-control"
                 autoComplete="name"
+                aria-invalid={Boolean(errors.informantName)}
+                aria-describedby={errors.informantName ? 'informant-name-error' : undefined}
                 value={answers.informantName}
                 onChange={(event) => updateAnswer('informantName', event.target.value)}
               />
             </FormField>
             <div className="question-grid question-grid-two">
-              <FormField label="Grau de parentesco ou vínculo" htmlFor="relationship">
+              <FormField label="Grau de parentesco ou vínculo" htmlFor="relationship" error={errors.relationship}>
                 <input
                   id="relationship"
                   className="question-control"
+                  aria-invalid={Boolean(errors.relationship)}
+                  aria-describedby={errors.relationship ? 'relationship-error' : undefined}
                   value={answers.relationship}
                   onChange={(event) => updateAnswer('relationship', event.target.value)}
                 />
               </FormField>
               <FormField
                 label="Telefone de contato"
-                htmlFor="contact-phone"
+                htmlFor="contact-phone" error={errors.contactPhone}
                 hint="Privado — não será exibido publicamente."
               >
                 <input
@@ -559,15 +641,19 @@ function MissingPersonFormPage() {
                   className="question-control"
                   type="tel"
                   autoComplete="tel"
+                  aria-invalid={Boolean(errors.contactPhone)}
+                  aria-describedby={errors.contactPhone ? 'contact-phone-error' : undefined}
                   value={answers.contactPhone}
                   onChange={(event) => updateAnswer('contactPhone', event.target.value)}
                 />
               </FormField>
             </div>
-            <FormField label="Possui boletim de ocorrência?" htmlFor="police-report">
+            <FormField label="Possui boletim de ocorrência?" htmlFor="police-report" error={errors.hasPoliceReport}>
               <select
                 id="police-report"
                 className="question-control"
+                aria-invalid={Boolean(errors.hasPoliceReport)}
+                aria-describedby={errors.hasPoliceReport ? 'police-report-error' : undefined}
                 value={answers.hasPoliceReport}
                 onChange={(event) =>
                   updateAnswer('hasPoliceReport', event.target.value as YesNoPrefer | '')
@@ -582,12 +668,14 @@ function MissingPersonFormPage() {
             {answers.hasPoliceReport === 'yes' && (
               <FormField
                 label="Número do boletim"
-                htmlFor="police-report-number"
+                htmlFor="police-report-number" error={errors.policeReportNumber}
                 hint="Opcional e privado."
               >
                 <input
                   id="police-report-number"
                   className="question-control"
+                  aria-invalid={Boolean(errors.policeReportNumber)}
+                  aria-describedby={errors.policeReportNumber ? 'police-report-number-error' : undefined}
                   value={answers.policeReportNumber}
                   onChange={(event) =>
                     updateAnswer('policeReportNumber', event.target.value)
@@ -707,7 +795,7 @@ function MissingPersonFormPage() {
             </ReviewSection>
             <ReviewSection
               title="Informações complementares privadas"
-              description="Visíveis somente nesta revisão local. Não serão publicadas."
+              description="Estas respostas serão salvas como informações privadas."
               onEdit={() => goToStep(2)}
             >
               <dl className="review-list">
@@ -720,7 +808,7 @@ function MissingPersonFormPage() {
               </dl>
               <div className="review-local-note">
                 <LockKeyhole size={15} aria-hidden="true" />
-                Este resumo existe apenas na memória desta página e será descartado ao sair.
+                Essas respostas ficam fora da publicação pública.
               </div>
             </ReviewSection>
             <ReviewSection
@@ -749,7 +837,9 @@ function MissingPersonFormPage() {
                     'prefer-not-to-say': 'Preferiu não informar',
                   }[answers.hasPoliceReport as YesNoPrefer] ?? 'Não informado'}
                 />
-                <SummaryLine label="Número do boletim" value={answers.policeReportNumber} />
+                {answers.hasPoliceReport === 'yes' && (
+                  <SummaryLine label="Número do boletim" value={answers.policeReportNumber} />
+                )}
                 <SummaryLine
                   label="Declaração de responsabilidade"
                   value={answers.responsibilityConfirmed ? 'Confirmada' : 'Não confirmada'}
@@ -796,17 +886,54 @@ function MissingPersonFormPage() {
                   : ''}
               </p>
               <p className="publication-unavailable">
-                A publicação ainda não está disponível nesta fase do desenvolvimento. Nenhuma
-                informação será enviada ou publicada.
+                As fotos selecionadas não serão salvas com a publicação.
               </p>
-              <button className="question-submit-disabled" type="button" disabled>
-                Publicação indisponível
-              </button>
+              {renewSession && user ? (
+                <form onSubmit={async event => {
+                  event.preventDefault()
+                  if (requestLock.current) return
+                  const form = event.currentTarget
+                  const password = String(new FormData(form).get('password') ?? '')
+                  form.reset()
+                  requestLock.current = true
+                  setBusy(true)
+                  try {
+                    await signIn({ email: user.email, password })
+                    setRenewSession(false)
+                    setNotice('Sessão renovada. Confirme o envio quando estiver pronto.')
+                  } catch (error) {
+                    setNotice(error instanceof ApiError ? error.message : 'Não foi possível renovar a sessão.')
+                  } finally {
+                    requestLock.current = false
+                    setBusy(false)
+                  }
+                }}>
+                  <label htmlFor="session-password">Senha de {user.email}</label>
+                  <input className="question-control" id="session-password" name="password"
+                    type="password" autoComplete="current-password" required disabled={busy} />
+                  <button className="question-continue" disabled={busy}>Renovar sessão</button>
+                </form>
+              ) : (
+                <button className="question-continue" type="button" onClick={handlePublish}
+                  disabled={busy} aria-busy={busy}>
+                  {busy ? 'Publicando…' : 'Publicar'}
+                </button>
+              )}
             </section>
           </div>
         )
     }
   }
+
+  if (published) return (
+    <main className="questionnaire-shell">
+      <QuestionnaireHeader />
+      <section className="questionnaire-container">
+        <h1 className="questionnaire-title" role="status">Publicação criada</h1>
+        <button className="question-continue" type="button" onClick={handleExit}>Voltar ao painel</button>
+      </section>
+    </main>
+  )
 
   return (
     <main className="questionnaire-shell">
@@ -821,7 +948,7 @@ function MissingPersonFormPage() {
               serão publicados.
             </p>
           </div>
-          <button className="questionnaire-exit" type="button" onClick={handleExit}>
+          <button className="questionnaire-exit" type="button" onClick={handleExit} disabled={busy}>
             Voltar ao painel
           </button>
         </div>
@@ -868,6 +995,7 @@ function MissingPersonFormPage() {
             )}
           </header>
 
+          {notice && <p role="status">{notice}</p>}
           <div className="questionnaire-fields" key={step}>
             {renderStep()}
           </div>
@@ -877,7 +1005,7 @@ function MissingPersonFormPage() {
               className="question-back"
               type="button"
               onClick={handleBack}
-              disabled={step === 0}
+              disabled={step === 0 || busy}
             >
               <ArrowLeft size={16} aria-hidden="true" />
               Voltar
@@ -893,7 +1021,7 @@ function MissingPersonFormPage() {
 
         <p className="questionnaire-footer-note">
           <LockKeyhole size={14} aria-hidden="true" />
-          Suas respostas permanecem nesta página e não são salvas no dispositivo.
+          O rascunho fica nesta página até você publicar ou sair.
         </p>
         <footer className="dashboard-footer">
           <span>Rede Busca</span>

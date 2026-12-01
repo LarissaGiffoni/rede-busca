@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import authRoutes from './modules/auth/auth.routes';
+import publicationsRoutes from './modules/publications/publications.routes';
 
 const app = express();
 
@@ -11,6 +12,7 @@ app.use(cors());
 app.use(express.json());
 
 app.use('/api/auth', authRoutes);
+app.use('/api/publications', publicationsRoutes);
 
 // Rota de teste (Health Check)
 app.get('/health', (req, res) => {
