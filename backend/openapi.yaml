@@ -1,0 +1,529 @@
+openapi: 3.0.3
+info:
+  title: Rede Busca API
+  version: 1.0.0
+  description: >-
+    Especificação REST do backend Rede Busca, incluindo autenticação JWT,
+    registro de publicações e cálculo demonstrativo do raio hipotético de deslocamento.
+servers:
+  - url: http://localhost:3000
+    description: Servidor local de desenvolvimento
+tags:
+  - name: Health
+    description: Verificação de disponibilidade do servidor
+  - name: Auth
+    description: Cadastro, autenticação JWT e perfil do usuário autenticado
+  - name: Publications
+    description: Registro autenticado de publicações de desaparecimento
+  - name: SearchRadius
+    description: Simulação acadêmica determinística do raio hipotético de deslocamento
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Verifica a saúde da API
+      responses:
+        '200':
+          description: Servidor em execução
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: OK
+                  message:
+                    type: string
+                    example: Backend do Rede Busca está rodando!
+  /api/auth/register:
+    post:
+      tags:
+        - Auth
+      summary: Cadastra um novo usuário
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Usuário criado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: E-mail já cadastrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Autentica um usuário e retorna token JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Autenticação realizada com sucesso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.exemplo-ficticio
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: E-mail ou senha incorretos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      summary: Retorna os dados do usuário autenticado
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Usuário autenticado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/PublicUser'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications:
+    post:
+      tags:
+        - Publications
+      summary: Cria uma nova publicação de desaparecimento
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePublicationRequest'
+      responses:
+        '201':
+          description: Publicação registrada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  publication:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/search-radius/calculate:
+    post:
+      tags:
+        - SearchRadius
+      summary: Calcula o raio hipotético demonstrativo de deslocamento
+      description: >-
+        Simulação acadêmica determinística baseada na fórmula
+        `raio = velocidade × tempo decorrido em horas`. Requer autenticação JWT,
+        utiliza velocidades exclusivamente ilustrativas (a pé = 4 km/h, veículo = 40 km/h,
+        transporte público = 25 km/h), rejeita datas futuras ou inválidas e marca a
+        estimativa como indisponível para deslocamento desconhecido ou intervalos superiores a 24 horas.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalculateSearchRadiusRequest'
+            examples:
+              walkingSaoPaulo:
+                summary: Deslocamento a pé em fuso America/Sao_Paulo
+                value:
+                  lastContactDate: '2026-12-01'
+                  lastContactTime: '13:30'
+                  likelyTransport: walking
+                  timezone: America/Sao_Paulo
+              unknownTransport:
+                summary: Deslocamento desconhecido
+                value:
+                  lastContactDate: '2026-12-01'
+                  lastContactTime: '14:00'
+                  likelyTransport: unknown
+                  timezone: '-03:00'
+      responses:
+        '200':
+          description: Resultado da simulação demonstrativa (disponível ou indisponível conforme regras)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalculateSearchRadiusResponse'
+              examples:
+                available:
+                  summary: Estimativa disponível
+                  value:
+                    estimate:
+                      available: true
+                      status: available
+                      unavailableReason: null
+                      likelyTransport: walking
+                      transportLabel: A pé
+                      hypotheticalSpeedKmh: 4
+                      radiusKm: 6
+                      elapsedTime:
+                        totalMilliseconds: 5400000
+                        totalSeconds: 5400
+                        totalMinutes: 90
+                        totalHours: 1.5
+                        hours: 1
+                        minutes: 30
+                        seconds: 0
+                      lastContactAt: '2026-12-01T16:30:00.000Z'
+                      timezone: America/Sao_Paulo
+                      referenceTime: '2026-12-01T18:00:00.000Z'
+                      maxElapsedHours: 24
+                      isAcademicSimulation: true
+                      warnings:
+                        - Simulação acadêmica meramente demonstrativa: não prevê a localização de uma pessoa, não delimita uma área de busca real e não substitui a atuação das autoridades competentes.
+                        - As velocidades adotadas (a pé: 4 km/h; veículo: 40 km/h; transporte público: 25 km/h) são parâmetros exclusivamente ilustrativos e não representam velocidades máximas reais ou cientificamente validadas.
+                        - O cálculo aplica a fórmula determinística raio = velocidade × tempo decorrido em horas, desconsiderando geografia, trânsito, relevo, paradas, barreiras físicas ou mudanças no meio de deslocamento.
+                windowExceeded:
+                  summary: Intervalo superior a 24 horas
+                  value:
+                    estimate:
+                      available: false
+                      status: window-exceeded
+                      unavailableReason: 'Estimativa indisponível: o tempo decorrido ultrapassou o limite demonstrativo de 24 horas.'
+                      likelyTransport: vehicle
+                      transportLabel: Veículo
+                      hypotheticalSpeedKmh: 40
+                      radiusKm: null
+                      elapsedTime:
+                        totalMilliseconds: 90000000
+                        totalSeconds: 90000
+                        totalMinutes: 1500
+                        totalHours: 25
+                        hours: 25
+                        minutes: 0
+                        seconds: 0
+                      lastContactAt: '2026-11-30T17:00:00.000Z'
+                      timezone: UTC
+                      referenceTime: '2026-12-01T18:00:00.000Z'
+                      maxElapsedHours: 24
+                      isAcademicSimulation: true
+                      warnings:
+                        - Simulação acadêmica meramente demonstrativa: não prevê a localização de uma pessoa, não delimita uma área de busca real e não substitui a atuação das autoridades competentes.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    ValidationError:
+      description: Dados inválidos na requisição
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ValidationError'
+    UnauthorizedError:
+      description: Token JWT ausente, inválido ou expirado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalServerError:
+      description: Erro interno do servidor
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    PublicUser:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Usuário Fictício
+        email:
+          type: string
+          format: email
+          example: usuario.ficticio@exemplo.com
+        createdAt:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: Usuário Fictício
+        email:
+          type: string
+          format: email
+          example: usuario.ficticio@exemplo.com
+        password:
+          type: string
+          minLength: 8
+          example: SenhaFicticia123
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: usuario.ficticio@exemplo.com
+        password:
+          type: string
+          minLength: 8
+          example: SenhaFicticia123
+    CreatePublicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - personName
+        - age
+        - lastContactDate
+        - lastContactTime
+        - state
+        - city
+        - neighborhood
+      properties:
+        personName:
+          type: string
+          example: Pessoa Fictícia
+        age:
+          type: integer
+          minimum: 0
+          maximum: 120
+          example: 28
+        lastContactDate:
+          type: string
+          format: date
+          example: '2026-12-01'
+        lastContactTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+          example: '14:30'
+        state:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          example: SP
+        city:
+          type: string
+          example: Cidade Fictícia
+        neighborhood:
+          type: string
+          example: Centro
+        likelyTransport:
+          $ref: '#/components/schemas/TransportMode'
+    TransportMode:
+      type: string
+      enum:
+        - walking
+        - vehicle
+        - public-transport
+        - unknown
+    CalculateSearchRadiusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - lastContactDate
+        - lastContactTime
+        - likelyTransport
+      properties:
+        lastContactDate:
+          type: string
+          format: date
+          description: Data do último contato no formato AAAA-MM-DD.
+          example: '2026-12-01'
+        lastContactTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$'
+          description: Horário aproximado do último contato no formato HH:mm ou HH:mm:ss.
+          example: '13:30'
+        likelyTransport:
+          $ref: '#/components/schemas/TransportMode'
+        timezone:
+          type: string
+          description: >-
+            Fuso horário IANA (ex.: America/Sao_Paulo) ou deslocamento UTC ISO-8601
+            (ex.: -03:00, +02:00, Z). Quando omitido, assume UTC.
+          example: America/Sao_Paulo
+    ElapsedTimeBreakdown:
+      type: object
+      required:
+        - totalMilliseconds
+        - totalSeconds
+        - totalMinutes
+        - totalHours
+        - hours
+        - minutes
+        - seconds
+      properties:
+        totalMilliseconds:
+          type: number
+        totalSeconds:
+          type: number
+        totalMinutes:
+          type: number
+        totalHours:
+          type: number
+        hours:
+          type: integer
+        minutes:
+          type: integer
+        seconds:
+          type: integer
+    SearchRadiusEstimate:
+      type: object
+      required:
+        - available
+        - status
+        - unavailableReason
+        - likelyTransport
+        - transportLabel
+        - hypotheticalSpeedKmh
+        - radiusKm
+        - elapsedTime
+        - lastContactAt
+        - timezone
+        - referenceTime
+        - maxElapsedHours
+        - isAcademicSimulation
+        - warnings
+      properties:
+        available:
+          type: boolean
+        status:
+          type: string
+          enum:
+            - available
+            - insufficient-data
+            - window-exceeded
+        unavailableReason:
+          type: string
+          nullable: true
+        likelyTransport:
+          $ref: '#/components/schemas/TransportMode'
+        transportLabel:
+          type: string
+          example: A pé
+        hypotheticalSpeedKmh:
+          type: number
+          nullable: true
+          example: 4
+        radiusKm:
+          type: number
+          nullable: true
+          description: Raio hipotético em quilômetros sem arredondamento intermediário (arredondar apenas na apresentação).
+          example: 6
+        elapsedTime:
+          $ref: '#/components/schemas/ElapsedTimeBreakdown'
+        lastContactAt:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+        referenceTime:
+          type: string
+          format: date-time
+        maxElapsedHours:
+          type: integer
+          example: 24
+        isAcademicSimulation:
+          type: boolean
+          enum:
+            - true
+        warnings:
+          type: array
+          items:
+            type: string
+    CalculateSearchRadiusResponse:
+      type: object
+      required:
+        - estimate
+      properties:
+        estimate:
+          $ref: '#/components/schemas/SearchRadiusEstimate'
+    ValidationErrorDetail:
+      type: object
+      properties:
+        field:
+          type: string
+          example: lastContactDate
+        message:
+          type: string
+          example: A data do último contato não pode estar no futuro
+    ValidationError:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Dados inválidos
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationErrorDetail'
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Token de autenticação inválido ou ausente

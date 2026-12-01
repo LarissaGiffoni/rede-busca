@@ -8,6 +8,7 @@ import FormField from '../components/questionnaire/FormField'
 import PhotoPicker from '../components/questionnaire/PhotoPicker'
 import PrivacyAnswerField from '../components/questionnaire/PrivacyAnswerField'
 import QuestionnaireHeader from '../components/questionnaire/QuestionnaireHeader'
+import SearchRadiusEstimate from '../components/questionnaire/SearchRadiusEstimate'
 import {
   initialQuestionnaire,
   questionnaireSteps,
@@ -793,6 +794,13 @@ function MissingPersonFormPage() {
                 </figure>
               )}
             </ReviewSection>
+            <SearchRadiusEstimate
+              lastContactDate={answers.lastContactDate}
+              lastContactTime={answers.lastContactTime}
+              likelyTransport={answers.likelyTransport}
+              token={token}
+              onEditCircumstances={() => goToStep(1)}
+            />
             <ReviewSection
               title="Informações complementares privadas"
               description="Estas respostas serão salvas como informações privadas."
