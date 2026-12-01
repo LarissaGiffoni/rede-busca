@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import authRoutes from './modules/auth/auth.routes';
 import publicationsRoutes from './modules/publications/publications.routes';
+import searchRadiusRoutes from './modules/search-radius/search-radius.routes';
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.use(express.json());
 
 app.use('/api/auth', authRoutes);
 app.use('/api/publications', publicationsRoutes);
+app.use('/api/search-radius', searchRadiusRoutes);
 
 // Rota de teste (Health Check)
 app.get('/health', (req, res) => {
