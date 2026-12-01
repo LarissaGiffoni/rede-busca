@@ -29,15 +29,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (credentials: LoginCredentials) => {
     const loginResponse = await loginUser(credentials)
 
-    try {
-      const currentUser = await getCurrentUser(loginResponse.token)
-      setToken(loginResponse.token)
-      setUser(currentUser.user)
-    } catch (error) {
-      setToken(null)
-      setUser(null)
-      throw error
-    }
+    const currentUser = await getCurrentUser(loginResponse.token)
+    setToken(loginResponse.token)
+    setUser(currentUser.user)
   }, [])
 
   const signOut = useCallback(() => {
