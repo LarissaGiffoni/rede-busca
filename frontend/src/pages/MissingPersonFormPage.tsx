@@ -96,7 +96,6 @@ function MissingPersonFormPage() {
   const { token, user, signIn } = useAuth()
   const requestLock = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [published, setPublished] = useState(false)
   const [renewSession, setRenewSession] = useState(false)
   const [notice, setNotice] = useState('')
   const [step, setStep] = useState(0)
@@ -275,7 +274,7 @@ function MissingPersonFormPage() {
   }
 
   const handlePublish = async () => {
-    if (requestLock.current || published || renewSession) return
+    if (requestLock.current || renewSession) return
     if (!token) {
       setRenewSession(true)
       return
@@ -284,8 +283,11 @@ function MissingPersonFormPage() {
     setBusy(true)
     setNotice('')
     try {
-      await publishQuestionnaire(answers, token)
-      setPublished(true)
+      const { id } = await publishQuestionnaire(answers, token)
+      navigate(`/publicacoes/${id}`, {
+        replace: true,
+        state: { created: true, from: 'feed' },
+      })
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         const fieldErrors: FieldErrors = {}
@@ -933,16 +935,6 @@ function MissingPersonFormPage() {
     }
   }
 
-  if (published) return (
-    <main className="questionnaire-shell">
-      <QuestionnaireHeader />
-      <section className="questionnaire-container">
-        <h1 className="questionnaire-title" role="status">Publicação criada</h1>
-        <button className="question-continue" type="button" onClick={handleExit}>Voltar ao painel</button>
-      </section>
-    </main>
-  )
-
   return (
     <main className="questionnaire-shell">
       <QuestionnaireHeader />
@@ -957,7 +949,7 @@ function MissingPersonFormPage() {
             </p>
           </div>
           <button className="questionnaire-exit" type="button" onClick={handleExit} disabled={busy}>
-            Voltar ao painel
+            Voltar para publicações
           </button>
         </div>
 

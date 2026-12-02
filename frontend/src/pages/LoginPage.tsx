@@ -56,7 +56,14 @@ function LoginPage() {
 
     try {
       await signIn({ email: values.email.trim(), password: values.password })
-      navigate('/dashboard', { replace: true })
+      const from = (
+        location.state as { from?: { pathname?: string; search?: string } } | null
+      )?.from
+      const destination =
+        from?.pathname && from.pathname.startsWith('/')
+          ? `${from.pathname}${from.search ?? ''}`
+          : '/dashboard'
+      navigate(destination, { replace: true })
     } catch (error) {
       setFormMessage(
         error instanceof ApiError

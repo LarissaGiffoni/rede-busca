@@ -1,66 +1,439 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { AlertCircle, ArrowDownUp, LockKeyhole, Plus, RotateCcw, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import AppFooter from '../components/layout/AppFooter'
+import AppNavbar from '../components/layout/AppNavbar'
+import PublicationCard from '../components/publications/PublicationCard'
 import { useAuth } from '../contexts/AuthContext'
+import { ApiError } from '../services/api'
+import { listPublications } from '../services/publications.service'
+import {
+  BRAZILIAN_STATES,
+  type PaginationMeta,
+  type PublicPublication,
+} from '../types/publication'
+
+const PAGE_SIZE = 9
 
 function DashboardPage() {
-  const { user, signOut } = useAuth()
-  const navigate = useNavigate()
+  const { user, token, signOut } = useAuth()
+  const [searchInput, setSearchInput] = useState('')
+  const [cityInput, setCityInput] = useState('')
+  const [appliedFilters, setAppliedFilters] = useState<{
+    search: string
+    state: string
+    city: string
+    sort: 'newest' | 'oldest'
+  }>({
+    search: '',
+    state: '',
+    city: '',
+    sort: 'newest',
+  })
 
-  const handleSignOut = () => {
-    signOut()
-    navigate('/login', { replace: true })
-  }
+  const [publications, setPublications] = useState<PublicPublication[]>([])
+  const [pagination, setPagination] = useState<PaginationMeta>({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 0,
+    hasMore: false,
+  })
+  const [mode, setMode] = useState<'demo' | 'owner-only' | 'restricted'>('owner-only')
+  const [availableCities, setAvailableCities] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [errorMessage, setErrorMessage] = useState('')
+  const requestIdRef = useRef(0)
+
+  const fetchFeed = useCallback(
+    async (page: number, append: boolean) => {
+      const requestId = ++requestIdRef.current
+      if (append) {
+        setLoadingMore(true)
+      } else {
+        setLoading(true)
+      }
+      setErrorMessage('')
+
+      try {
+        const result = await listPublications(
+          {
+            page,
+            limit: PAGE_SIZE,
+            search: appliedFilters.search || undefined,
+            state: appliedFilters.state || undefined,
+            city: appliedFilters.city || undefined,
+            sort: appliedFilters.sort,
+          },
+          token,
+        )
+
+        if (requestId !== requestIdRef.current) return
+
+        setPublications((current) =>
+          append ? [...current, ...result.publications] : result.publications,
+        )
+        setPagination(result.pagination)
+        setMode(result.meta.mode)
+        setAvailableCities(result.meta.availableCities)
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return
+        if (error instanceof ApiError && error.status === 401) {
+          signOut()
+          return
+        }
+        setErrorMessage(
+          error instanceof ApiError
+            ? error.message
+            : 'Não foi possível carregar as publicações no momento.',
+        )
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false)
+          setLoadingMore(false)
+        }
+      }
+    },
+    [appliedFilters, signOut, token],
+  )
+
+  useEffect(() => {
+    const requestId = ++requestIdRef.current
+
+    listPublications(
+      {
+        page: 1,
+        limit: PAGE_SIZE,
+        search: appliedFilters.search || undefined,
+        state: appliedFilters.state || undefined,
+        city: appliedFilters.city || undefined,
+        sort: appliedFilters.sort,
+      },
+      token,
+    )
+      .then((result) => {
+        if (requestId !== requestIdRef.current) return
+        setPublications(result.publications)
+        setPagination(result.pagination)
+        setMode(result.meta.mode)
+        setAvailableCities(result.meta.availableCities)
+        setErrorMessage('')
+      })
+      .catch((error) => {
+        if (requestId !== requestIdRef.current) return
+        if (error instanceof ApiError && error.status === 401) {
+          signOut()
+          return
+        }
+        setErrorMessage(
+          error instanceof ApiError
+            ? error.message
+            : 'Não foi possível carregar as publicações no momento.',
+        )
+      })
+      .finally(() => {
+        if (requestId === requestIdRef.current) {
+          setLoading(false)
+          setLoadingMore(false)
+        }
+      })
+
+    return () => {
+      requestIdRef.current += 1
+    }
+  }, [appliedFilters, signOut, token])
 
   if (!user) return null
 
-  return (
-    <main className="dashboard-shell">
-      <header className="dashboard-header">
-        <Link className="dashboard-brand" to="/dashboard" aria-label="Rede Busca">
-          <span className="dashboard-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M24 42.5S10.5 31.7 10.5 20.8a13.5 13.5 0 1 1 27 0C37.5 31.7 24 42.5 24 42.5Z"
-                stroke="currentColor"
-                strokeWidth="1.35"
-              />
-              <circle cx="24" cy="20.5" r="5.25" stroke="currentColor" strokeWidth="1.35" />
-              <path
-                d="M5 10.5h8M35 10.5h8M5 35h9m20 0h9M24 2v5m0 34v5"
-                stroke="currentColor"
-                strokeWidth="1"
-                strokeLinecap="round"
-              />
-              <circle cx="24" cy="20.5" r="1.5" fill="currentColor" />
-            </svg>
-          </span>
-          <span className="dashboard-brand-name">Rede Busca</span>
-        </Link>
-        <button className="dashboard-logout" type="button" onClick={handleSignOut}>
-          Sair
-        </button>
-      </header>
+  const hasActiveFilters = Boolean(
+    appliedFilters.search || appliedFilters.state || appliedFilters.city,
+  )
 
-      <section className="dashboard-content" aria-labelledby="dashboard-title">
-        <p className="dashboard-eyebrow">Área de acesso</p>
-        <h1 id="dashboard-title">
-          Olá, <span>{user.name}</span>.
-        </h1>
-        <p className="dashboard-description">
-          Você está na sua área da Rede Busca. Este espaço será ampliado em breve.
-        </p>
-        <Link className="dashboard-create-link" to="/desaparecimentos/novo">
-          Registrar desaparecimento
-        </Link>
-        <div className="dashboard-rule" />
-        <p className="dashboard-account">
-          Sessão iniciada como <strong>{user.email}</strong>
-        </p>
-      </section>
-      <footer className="dashboard-footer">
-        <span>Rede Busca</span>
-        <span>Informação e apoio</span>
-      </footer>
-    </main>
+  const handleFilterSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setLoading(true)
+    setAppliedFilters((current) => ({
+      ...current,
+      search: searchInput.trim(),
+      city: cityInput.trim(),
+    }))
+  }
+
+  const handleClearFilters = () => {
+    setSearchInput('')
+    setCityInput('')
+    setLoading(true)
+    setAppliedFilters({
+      search: '',
+      state: '',
+      city: '',
+      sort: 'newest',
+    })
+  }
+
+  return (
+    <div className="app-shell">
+      <AppNavbar />
+
+      <main className="app-main">
+        <section className="feed-hero" aria-labelledby="feed-title">
+          <div className="feed-hero-copy">
+            <p className="dashboard-eyebrow">Rede de apoio institucional</p>
+            <h1 id="feed-title" className="feed-hero-title">
+              Informação clara para apoiar buscas com responsabilidade.
+            </h1>
+            <p className="feed-hero-description">
+              Consulte registros autorizados por nome ou localidade aproximada. Dados privados,
+              condições de saúde, contatos particulares e endereços completos permanecem protegidos.
+            </p>
+          </div>
+          <div className="feed-hero-actions">
+            <Link className="dashboard-create-link feed-primary-cta" to="/desaparecimentos/novo">
+              <Plus size={16} aria-hidden="true" />
+              Registrar desaparecimento
+            </Link>
+            <Link className="feed-secondary-cta" to="/minhas-publicacoes">
+              Minhas publicações
+            </Link>
+          </div>
+        </section>
+
+        {mode === 'demo' ? (
+          <div className="feed-mode-notice" role="note">
+            <LockKeyhole size={16} aria-hidden="true" />
+            <p>
+              <strong>Demonstração acadêmica:</strong> este feed compartilhado exibe
+              exclusivamente registros fictícios autorizados, separados de dados reais.
+            </p>
+          </div>
+        ) : (
+          <div className="feed-mode-notice" role="note">
+            <LockKeyhole size={16} aria-hidden="true" />
+            <p>
+              <strong>Visualização restrita ao proprietário:</strong> registros não aprovados para
+              divulgação pública ficam visíveis apenas para a conta que os cadastrou.
+            </p>
+          </div>
+        )}
+
+        <section className="feed-controls-section" aria-label="Pesquisa e filtros de publicações">
+          <form className="feed-filters-form" onSubmit={handleFilterSubmit}>
+            <div className="feed-filter-search">
+              <label className="question-label" htmlFor="feed-search-input">
+                Pesquisar por nome ou localização
+              </label>
+              <div className="feed-search-row">
+                <span className="feed-search-icon" aria-hidden="true">
+                  <Search size={16} />
+                </span>
+                <input
+                  id="feed-search-input"
+                  type="search"
+                  className="question-control feed-search-control"
+                  placeholder="Digite o nome, cidade ou UF"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="feed-filter-field">
+              <label className="question-label" htmlFor="feed-state-select">
+                Estado (UF)
+              </label>
+              <select
+                id="feed-state-select"
+                className="question-control"
+                value={appliedFilters.state}
+                onChange={(event) => {
+                  setLoading(true)
+                  setAppliedFilters((current) => ({
+                    ...current,
+                    state: event.target.value,
+                  }))
+                }}
+              >
+                <option value="">Todos os estados</option>
+                {BRAZILIAN_STATES.map((uf) => (
+                  <option key={uf} value={uf}>
+                    {uf}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="feed-filter-field">
+              <label className="question-label" htmlFor="feed-city-input">
+                Cidade
+              </label>
+              <input
+                id="feed-city-input"
+                type="text"
+                list="feed-city-suggestions"
+                className="question-control"
+                placeholder="Filtrar por cidade"
+                value={cityInput}
+                onChange={(event) => setCityInput(event.target.value)}
+              />
+              {availableCities.length > 0 && (
+                <datalist id="feed-city-suggestions">
+                  {availableCities.map((city) => (
+                    <option key={city} value={city} />
+                  ))}
+                </datalist>
+              )}
+            </div>
+
+            <div className="feed-filter-field">
+              <label className="question-label" htmlFor="feed-sort-select">
+                Ordenar por data
+              </label>
+              <div className="feed-sort-wrap">
+                <ArrowDownUp size={15} aria-hidden="true" />
+                <select
+                  id="feed-sort-select"
+                  className="question-control feed-sort-control"
+                  value={appliedFilters.sort}
+                  onChange={(event) => {
+                    setLoading(true)
+                    setAppliedFilters((current) => ({
+                      ...current,
+                      sort: event.target.value as 'newest' | 'oldest',
+                    }))
+                  }}
+                >
+                  <option value="newest">Mais recentes</option>
+                  <option value="oldest">Mais antigos</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="feed-filter-actions">
+              <button className="question-continue feed-apply-button" type="submit">
+                Filtrar
+              </button>
+              {hasActiveFilters && (
+                <button
+                  className="question-back feed-clear-button"
+                  type="button"
+                  onClick={handleClearFilters}
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+
+        <section
+          className="feed-results-section"
+          aria-label="Listagem de publicações"
+          aria-busy={loading || loadingMore}
+        >
+          <div className="feed-results-header">
+            <h2 className="feed-results-title">Publicações</h2>
+            {!loading && !errorMessage && pagination.total > 0 && (
+              <p className="feed-results-count">
+                Exibindo {publications.length} de {pagination.total}{' '}
+                {pagination.total === 1 ? 'registro' : 'registros'}
+              </p>
+            )}
+          </div>
+
+          {loading ? (
+            <div className="pub-grid" role="status" aria-label="Carregando publicações">
+              {[1, 2, 3].map((item) => (
+                <div key={item} className="pub-skeleton-card" aria-hidden="true">
+                  <div className="pub-skeleton-media" />
+                  <div className="pub-skeleton-line pub-skeleton-short" />
+                  <div className="pub-skeleton-line pub-skeleton-title" />
+                  <div className="pub-skeleton-line" />
+                  <div className="pub-skeleton-line pub-skeleton-short" />
+                </div>
+              ))}
+            </div>
+          ) : errorMessage ? (
+            <div className="feed-state-box is-error" role="alert">
+              <AlertCircle size={20} aria-hidden="true" />
+              <div>
+                <h3>Não foi possível carregar as publicações</h3>
+                <p>{errorMessage}</p>
+                <button
+                  className="question-back"
+                  type="button"
+                  onClick={() => void fetchFeed(1, false)}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  Tentar novamente
+                </button>
+              </div>
+            </div>
+          ) : publications.length === 0 ? (
+            <div className="feed-state-box" role="status">
+              <div>
+                <h3>
+                  {hasActiveFilters
+                    ? 'Nenhuma publicação corresponde aos filtros informados'
+                    : 'Nenhuma publicação disponível nesta visualização'}
+                </h3>
+                <p>
+                  {hasActiveFilters
+                    ? 'Tente ajustar o termo pesquisado ou limpar os filtros de estado e cidade.'
+                    : 'Você pode consultar seus registros em Minhas publicações ou iniciar um novo cadastro responsável.'}
+                </p>
+                <div className="feed-state-actions">
+                  {hasActiveFilters ? (
+                    <button
+                      className="question-continue"
+                      type="button"
+                      onClick={handleClearFilters}
+                    >
+                      Limpar filtros
+                    </button>
+                  ) : (
+                    <Link className="question-continue" to="/desaparecimentos/novo">
+                      Registrar desaparecimento
+                    </Link>
+                  )}
+                  <Link className="question-back" to="/minhas-publicacoes">
+                    Ir para Minhas publicações
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="pub-grid">
+                {publications.map((publication) => (
+                  <PublicationCard
+                    key={publication.id}
+                    publication={publication}
+                    from="feed"
+                  />
+                ))}
+              </div>
+
+              {pagination.hasMore && (
+                <div className="feed-load-more">
+                  <button
+                    className="question-back feed-load-more-button"
+                    type="button"
+                    disabled={loadingMore}
+                    aria-busy={loadingMore}
+                    onClick={() => void fetchFeed(pagination.page + 1, true)}
+                  >
+                    {loadingMore ? 'Carregando mais…' : 'Carregar mais'}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </main>
+
+      <AppFooter />
+    </div>
   )
 }
 

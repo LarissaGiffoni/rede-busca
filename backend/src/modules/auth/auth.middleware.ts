@@ -49,3 +49,14 @@ export const authenticate: RequestHandler = (req, res, next) => {
   req.user = { id: payload.sub };
   next();
 };
+
+export const optionalAuthenticate: RequestHandler = (req, res, next) => {
+  const authorization = req.header('authorization');
+  if (!authorization) {
+    req.user = undefined;
+    next();
+    return;
+  }
+
+  authenticate(req, res, next);
+};

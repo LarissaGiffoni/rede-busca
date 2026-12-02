@@ -14,7 +14,7 @@ tags:
   - name: Auth
     description: Cadastro, autenticação JWT e perfil do usuário autenticado
   - name: Publications
-    description: Registro autenticado de publicações de desaparecimento
+    description: Criação e consulta autorizada de publicações de desaparecimento
   - name: SearchRadius
     description: Simulação acadêmica determinística do raio hipotético de deslocamento
 paths:
@@ -124,6 +124,40 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/publications:
+    get:
+      tags:
+        - Publications
+      summary: Lista publicações paginadas com pesquisa e filtros
+      description: >-
+        Lista publicações com suporte a paginação, pesquisa por nome, cidade e estado,
+        filtros por estado e cidade e ordenação por data (`newest` padrão ou `oldest`).
+        Por padrão, registros não aprovados para divulgação ficam restritos ao proprietário
+        autenticado. Quando `DEMO_FEED_ENABLED=true`, o feed compartilhado exibe exclusivamente
+        registros fictícios autorizados para demonstração acadêmica, sem misturar dados reais
+        e sem expor informações privadas ou raio hipotético.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SearchParam'
+        - $ref: '#/components/parameters/StateParam'
+        - $ref: '#/components/parameters/CityParam'
+        - $ref: '#/components/parameters/SortParam'
+      responses:
+        '200':
+          description: Listagem paginada de publicações autorizadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationListResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
     post:
       tags:
         - Publications
@@ -143,17 +177,84 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - publication
                 properties:
                   publication:
-                    type: object
-                    properties:
-                      id:
-                        type: string
-                        format: uuid
+                    $ref: '#/components/schemas/CreatedPublication'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/mine:
+    get:
+      tags:
+        - Publications
+      summary: Lista as publicações criadas pelo usuário autenticado
+      description: >-
+        Retorna exclusivamente as publicações pertencentes ao usuário identificado pelo
+        token JWT, ordenadas das mais recentes para as mais antigas por padrão, sem expor
+        detalhes privados sensíveis nem raio hipotético.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SearchParam'
+        - $ref: '#/components/parameters/StateParam'
+        - $ref: '#/components/parameters/CityParam'
+        - $ref: '#/components/parameters/SortParam'
+      responses:
+        '200':
+          description: Listagem paginada das publicações do usuário autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationListResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/{id}:
+    get:
+      tags:
+        - Publications
+      summary: Consulta os detalhes públicos autorizados de uma publicação
+      description: >-
+        Retorna os detalhes sanitizados de uma publicação pelo seu UUID. Registros não
+        aprovados para divulgação pública exigem autenticação do proprietário; usuários
+        não proprietários recebem `403` e chamadas sem autenticação recebem `401`.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador UUID da publicação
+          schema:
+            type: string
+            format: uuid
+            example: 00000000-0000-4000-8000-000000000101
+      responses:
+        '200':
+          description: Detalhes autorizados da publicação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationDetailResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/search-radius/calculate:
@@ -224,8 +325,8 @@ paths:
                       isAcademicSimulation: true
                       warnings:
                         - Simulação acadêmica meramente demonstrativa: não prevê a localização de uma pessoa, não delimita uma área de busca real e não substitui a atuação das autoridades competentes.
-                        - As velocidades adotadas (a pé: 4 km/h; veículo: 40 km/h; transporte público: 25 km/h) são parâmetros exclusivamente ilustrativos e não representam velocidades máximas reais ou cientificamente validadas.
-                        - O cálculo aplica a fórmula determinística raio = velocidade × tempo decorrido em horas, desconsiderando geografia, trânsito, relevo, paradas, barreiras físicas ou mudanças no meio de deslocamento.
+                        - 'As velocidades adotadas (a pé: 4 km/h; veículo: 40 km/h; transporte público: 25 km/h) são parâmetros exclusivamente ilustrativos e não representam velocidades máximas reais ou cientificamente validadas.'
+                        - 'O cálculo aplica a fórmula determinística raio = velocidade × tempo decorrido em horas, desconsiderando geografia, trânsito, relevo, paradas, barreiras físicas ou mudanças no meio de deslocamento.'
                 windowExceeded:
                   summary: Intervalo superior a 24 horas
                   value:
@@ -277,12 +378,80 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+    ForbiddenError:
+      description: Usuário autenticado sem permissão para acessar o recurso
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     InternalServerError:
       description: Erro interno do servidor
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: false
+      description: Número da página (mínimo 1)
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: Quantidade de registros por página (1 a 50)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 9
+    SearchParam:
+      name: search
+      in: query
+      required: false
+      description: Termo de pesquisa por nome, cidade ou UF
+      schema:
+        type: string
+        maxLength: 120
+    StateParam:
+      name: state
+      in: query
+      required: false
+      description: Sigla do estado (2 letras maiúsculas)
+      schema:
+        type: string
+        pattern: '^[A-Z]{2}$'
+        example: SP
+    CityParam:
+      name: city
+      in: query
+      required: false
+      description: Filtro por cidade
+      schema:
+        type: string
+        maxLength: 100
+    SortParam:
+      name: sort
+      in: query
+      required: false
+      description: Ordenação temporal das publicações
+      schema:
+        type: string
+        enum:
+          - newest
+          - oldest
+        default: newest
   schemas:
     PublicUser:
       type: object
@@ -347,12 +516,25 @@ components:
       properties:
         personName:
           type: string
+          minLength: 1
           example: Pessoa Fictícia
         age:
           type: integer
           minimum: 0
           maximum: 120
           example: 28
+        height:
+          type: string
+          nullable: true
+          example: '1,66 m'
+        physicalCharacteristics:
+          type: string
+          nullable: true
+          example: Características físicas fictícias.
+        distinguishingMarks:
+          type: string
+          nullable: true
+          example: Sinal fictício no antebraço.
         lastContactDate:
           type: string
           format: date
@@ -367,12 +549,185 @@ components:
           example: SP
         city:
           type: string
+          minLength: 1
+          example: Cidade Fictícia
+        neighborhood:
+          type: string
+          minLength: 1
+          example: Centro
+        clothing:
+          type: string
+          nullable: true
+          example: Camisa de cor neutra e calça escura.
+        circumstances:
+          type: string
+          nullable: true
+          example: Circunstâncias fictícias informadas pelo responsável.
+        likelyTransport:
+          type: string
+          nullable: true
+          enum:
+            - walking
+            - vehicle
+            - public-transport
+            - unknown
+        privateDetails:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description: >-
+            Dados privados do responsável; não são retornados pelas listagens nem pelos detalhes públicos.
+            Não informe valores de saúde quando a preferência correspondente for true. Para menores,
+            legalGuardianConsent deve ser true.
+          required:
+            - responsibilityConfirmed
+          properties:
+            lastKnownAddress:
+              type: string
+              nullable: true
+              description: Endereço privado; acessível somente ao proprietário autorizado.
+            healthConditions:
+              type: string
+              nullable: true
+            healthConditionsPreferNotToSay:
+              type: boolean
+              default: false
+            continuousMedication:
+              type: string
+              nullable: true
+            continuousMedicationPreferNotToSay:
+              type: boolean
+              default: false
+            mobilityDifficulty:
+              type: string
+              nullable: true
+            mobilityDifficultyPreferNotToSay:
+              type: boolean
+              default: false
+            memoryOrDisorientation:
+              type: string
+              nullable: true
+            memoryOrDisorientationPreferNotToSay:
+              type: boolean
+              default: false
+            disappearanceHistory:
+              type: string
+              nullable: true
+            disappearanceHistoryPreferNotToSay:
+              type: boolean
+              default: false
+            otherRelevantInformation:
+              type: string
+              nullable: true
+            otherRelevantInformationPreferNotToSay:
+              type: boolean
+              default: false
+            informantName:
+              type: string
+              nullable: true
+            relationship:
+              type: string
+              nullable: true
+            contactPhone:
+              type: string
+              nullable: true
+            hasPoliceReport:
+              type: string
+              nullable: true
+              description: policeReportNumber só pode ser informado quando a resposta for yes.
+              enum:
+                - yes
+                - no
+                - prefer-not-to-say
+            policeReportNumber:
+              type: string
+              nullable: true
+            responsibilityConfirmed:
+              type: boolean
+              enum:
+                - true
+            legalGuardianConsent:
+              type: boolean
+              nullable: true
+              description: Obrigatório e verdadeiro quando age for menor que 18.
+    CreatedPublication:
+      type: object
+      required:
+        - id
+        - personName
+        - age
+        - height
+        - physicalCharacteristics
+        - distinguishingMarks
+        - lastContactDate
+        - lastContactTime
+        - state
+        - city
+        - neighborhood
+        - clothing
+        - circumstances
+        - likelyTransport
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 00000000-0000-4000-8000-000000000101
+        personName:
+          type: string
+          example: Pessoa Fictícia
+        age:
+          type: integer
+          example: 28
+        height:
+          type: string
+          nullable: true
+          example: '1,66 m'
+        physicalCharacteristics:
+          type: string
+          nullable: true
+          example: Características físicas fictícias.
+        distinguishingMarks:
+          type: string
+          nullable: true
+          example: Sinal fictício no antebraço.
+        lastContactDate:
+          type: string
+          format: date-time
+          example: '2026-12-01T00:00:00.000Z'
+        lastContactTime:
+          type: string
+          format: date-time
+          example: '1970-01-01T14:30:00.000Z'
+        state:
+          type: string
+          example: SP
+        city:
+          type: string
           example: Cidade Fictícia
         neighborhood:
           type: string
           example: Centro
+        clothing:
+          type: string
+          nullable: true
+          example: Camisa de cor neutra e calça escura.
+        circumstances:
+          type: string
+          nullable: true
+          example: Circunstâncias fictícias informadas pelo responsável.
         likelyTransport:
-          $ref: '#/components/schemas/TransportMode'
+          type: string
+          nullable: true
+          enum:
+            - WALKING
+            - VEHICLE
+            - PUBLIC_TRANSPORT
+            - UNKNOWN
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T14:35:00.000Z'
     TransportMode:
       type: string
       enum:
@@ -380,6 +735,171 @@ components:
         - vehicle
         - public-transport
         - unknown
+    PublicationStatus:
+      type: string
+      enum:
+        - OPEN
+        - LOCATED
+        - CLOSED
+      example: OPEN
+    PublicationVisibility:
+      type: string
+      enum:
+        - OWNER_ONLY
+        - PUBLIC_DEMO
+      example: OWNER_ONLY
+    PublicPublication:
+      type: object
+      required:
+        - id
+        - personName
+        - age
+        - height
+        - physicalCharacteristics
+        - distinguishingMarks
+        - lastContactDate
+        - lastContactTime
+        - state
+        - city
+        - neighborhood
+        - clothing
+        - circumstances
+        - likelyTransport
+        - status
+        - visibility
+        - isOwner
+        - photoUrl
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 00000000-0000-4000-8000-000000000101
+        personName:
+          type: string
+          example: Pessoa Fictícia
+        age:
+          type: integer
+          example: 34
+        height:
+          type: string
+          nullable: true
+          example: '1,66 m'
+        physicalCharacteristics:
+          type: string
+          nullable: true
+          example: Cabelos castanhos na altura dos ombros e olhos castanhos.
+        distinguishingMarks:
+          type: string
+          nullable: true
+          example: Cicatriz discreta no punho esquerdo.
+        lastContactDate:
+          type: string
+          format: date
+          example: '2026-11-28'
+        lastContactTime:
+          type: string
+          example: '17:40'
+        state:
+          type: string
+          example: SP
+        city:
+          type: string
+          example: Campinas
+        neighborhood:
+          type: string
+          example: Cambuí
+        clothing:
+          type: string
+          nullable: true
+          example: Camisa branca e calça jeans escura.
+        circumstances:
+          type: string
+          nullable: true
+          example: Último contato registrado próximo à avenida principal.
+        likelyTransport:
+          $ref: '#/components/schemas/TransportMode'
+          nullable: true
+        status:
+          $ref: '#/components/schemas/PublicationStatus'
+        visibility:
+          $ref: '#/components/schemas/PublicationVisibility'
+        isOwner:
+          type: boolean
+          example: false
+        photoUrl:
+          type: string
+          nullable: true
+          example: null
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-11-28T21:15:00.000Z'
+    PaginationMeta:
+      type: object
+      required:
+        - page
+        - limit
+        - total
+        - totalPages
+        - hasMore
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 9
+        total:
+          type: integer
+          example: 10
+        totalPages:
+          type: integer
+          example: 2
+        hasMore:
+          type: boolean
+          example: true
+    PublicationListResponse:
+      type: object
+      required:
+        - publications
+        - pagination
+        - meta
+      properties:
+        publications:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicPublication'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+        meta:
+          type: object
+          required:
+            - mode
+            - availableStates
+            - availableCities
+          properties:
+            mode:
+              type: string
+              enum:
+                - demo
+                - owner-only
+                - restricted
+            availableStates:
+              type: array
+              items:
+                type: string
+            availableCities:
+              type: array
+              items:
+                type: string
+    PublicationDetailResponse:
+      type: object
+      required:
+        - publication
+      properties:
+        publication:
+          $ref: '#/components/schemas/PublicPublication'
     CalculateSearchRadiusRequest:
       type: object
       additionalProperties: false

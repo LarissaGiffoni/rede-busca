@@ -1,4 +1,9 @@
 import { apiRequest } from './api'
+import type {
+  PublicationDetailResponse,
+  PublicationListFilters,
+  PublicationListResponse,
+} from '../types/publication'
 import type { MissingPersonQuestionnaire, SensitiveAnswer } from '../types/questionnaire'
 
 const optional = (text: string) => text.trim() || undefined
@@ -45,7 +50,10 @@ export function publicationPayload(answers: MissingPersonQuestionnaire) {
   }
 }
 
-export async function publishQuestionnaire(answers: MissingPersonQuestionnaire, token: string) {
+export async function publishQuestionnaire(
+  answers: MissingPersonQuestionnaire,
+  token: string,
+): Promise<{ id: string }> {
   const response = await apiRequest<{ publication?: { id?: string } }>('/api/publications', {
     method: 'POST',
     token,
@@ -54,4 +62,58 @@ export async function publishQuestionnaire(answers: MissingPersonQuestionnaire, 
   if (typeof response?.publication?.id !== 'string' || !response.publication.id) {
     throw new Error('A criação da publicação não foi confirmada.')
   }
+  return { id: response.publication.id }
+}
+
+function buildPublicationsQuery(filters: PublicationListFilters): string {
+  const params = new URLSearchParams()
+
+  if (filters.page && filters.page > 1) params.set('page', String(filters.page))
+  if (filters.limit) params.set('limit', String(filters.limit))
+  if (filters.search?.trim()) params.set('search', filters.search.trim())
+  if (filters.state?.trim()) params.set('state', filters.state.trim().toUpperCase())
+  if (filters.city?.trim()) params.set('city', filters.city.trim())
+  if (filters.sort) params.set('sort', filters.sort)
+
+  const queryString = params.toString()
+  return queryString ? `?${queryString}` : ''
+}
+
+export function listPublications(
+  filters: PublicationListFilters = {},
+  token?: string | null,
+): Promise<PublicationListResponse> {
+  return apiRequest<PublicationListResponse>(
+    `/api/publications${buildPublicationsQuery(filters)}`,
+    {
+      method: 'GET',
+      token: token ?? undefined,
+    },
+  )
+}
+
+export function listMyPublications(
+  filters: PublicationListFilters = {},
+  token: string,
+): Promise<PublicationListResponse> {
+  return apiRequest<PublicationListResponse>(
+    `/api/publications/mine${buildPublicationsQuery(filters)}`,
+    {
+      method: 'GET',
+      token,
+    },
+  )
+}
+
+export function getPublicationById(
+  id: string,
+  token?: string | null,
+): Promise<PublicationDetailResponse> {
+  return apiRequest<PublicationDetailResponse>(
+    `/api/publications/${encodeURIComponent(id)}`,
+    {
+      method: 'GET',
+      token: token ?? undefined,
+    },
+  )
 }

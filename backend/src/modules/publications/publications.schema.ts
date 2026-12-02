@@ -66,3 +66,53 @@ export type CreatePublicationInput = z.infer<typeof createPublicationSchema>;
 export function validatePublicationCreation(body: unknown, user: { id: string }) {
   return createPublicationSchema.transform(data => ({ ...data, authorId: user.id })).safeParse(body);
 }
+
+const emptyToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+export const publicationListQuerySchema = z.strictObject({
+  page: z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number('Informe um número de página válido')
+      .int('Informe um número inteiro de página')
+      .min(1, 'A página mínima é 1')
+      .default(1),
+  ),
+  limit: z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number('Informe um limite válido')
+      .int('Informe um limite inteiro')
+      .min(1, 'O limite mínimo é 1')
+      .max(50, 'O limite máximo é 50')
+      .default(9),
+  ),
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string('Informe um termo de busca válido').trim().max(120, 'A busca deve ter no máximo 120 caracteres').optional(),
+  ),
+  state: z.preprocess(
+    emptyToUndefined,
+    z
+      .string('Informe a sigla do estado')
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2}$/, 'Informe a sigla do estado com 2 letras')
+      .optional(),
+  ),
+  city: z.preprocess(
+    emptyToUndefined,
+    z.string('Informe uma cidade válida').trim().max(100, 'A cidade deve ter no máximo 100 caracteres').optional(),
+  ),
+  sort: z.preprocess(
+    emptyToUndefined,
+    z.enum(['newest', 'oldest'], 'Ordenação inválida').default('newest'),
+  ),
+});
+
+export type PublicationListQuery = z.infer<typeof publicationListQuerySchema>;
+
+export const publicationIdParamsSchema = z.strictObject({
+  id: z.string('Identificador inválido').trim().uuid('Identificador de publicação inválido'),
+});
