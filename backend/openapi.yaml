@@ -17,6 +17,8 @@ tags:
     description: Criação e consulta autorizada de publicações de desaparecimento
   - name: SearchRadius
     description: Simulação acadêmica determinística do raio hipotético de deslocamento
+  - name: Geolocation
+    description: Geocodificação municipal e consulta de estabelecimentos públicos de referência
 paths:
   /health:
     get:
@@ -357,6 +359,151 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/geolocation/geocode:
+    post:
+      tags:
+        - Geolocation
+      summary: Pesquisa ou confirma uma localidade municipal genérica
+      description: >-
+        Exige JWT. Envia ao Nominatim somente cidade e UF brasileiras fornecidas no corpo,
+        nunca nome de pessoa, endereço residencial, dados da ocorrência ou coordenadas.
+        A primeira chamada retorna candidatos sem endereço completo; a segunda confirma
+        um candidateId ainda válido e retorna ponto municipal aproximado. As chamadas
+        respeitam cache e intervalo mínimo de um segundo por processo.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GeocodeRequest'
+            examples:
+              search:
+                summary: Pesquisa fictícia por município
+                value:
+                  city: Campinas
+                  state: SP
+              confirm:
+                summary: Confirmação de candidato fictício
+                value:
+                  city: Campinas
+                  state: SP
+                  candidateId: '123456789'
+      responses:
+        '200':
+          description: Candidatos encontrados ou ponto municipal confirmado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GeocodeResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Candidato expirado ou inexistente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Fila de consultas temporariamente ocupada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Resposta inválida do provedor externo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Provedor externo indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: Tempo limite do provedor excedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/geolocation/nearby-places:
+    post:
+      tags:
+        - Geolocation
+      summary: Lista serviços públicos próximos a uma localidade confirmada
+      description: >-
+        Exige JWT e locationId emitido pelo endpoint de geocodificação.
+        Consulta Overpass em raio independente limitado a 10 km, sem aceitar coordenadas
+        arbitrárias. Retorna até 40 estabelecimentos ordenados por distância Haversine;
+        os resultados são referências públicas e não indicam a presença de qualquer pessoa.
+        Consulta nós com coordenadas e vias/relações com centro, aplicando o limite após
+        ordenação. Quando configurado, OVERPASS_FALLBACK_URL recebe uma única tentativa
+        em falhas transitórias. Cada tentativa tem prazo HTTP configurável (padrão 25 s,
+        máximo 30 s), incluindo leitura do corpo; com alternativa, o total pode chegar a
+        dois prazos, além da espera na fila limitada. Timeout retorna 504,
+        indisponibilidade retorna 503 e resposta inválida retorna 502. Erros de execução
+        Overpass em HTTP 200 não são tratados como resultados vazios nem armazenados em cache.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NearbyPlacesRequest'
+            example:
+              locationId: 00000000-0000-4000-8000-000000000101
+              radiusKm: 10
+      responses:
+        '200':
+          description: Estabelecimentos públicos encontrados dentro do raio solicitado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NearbyPlacesResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          description: Localidade confirmada expirada ou inexistente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Fila de consulta temporariamente ocupada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Resposta inválida do provedor externo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Provedor externo indisponível
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '504':
+          description: Tempo limite do provedor excedido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 components:
@@ -1022,6 +1169,200 @@ components:
       properties:
         estimate:
           $ref: '#/components/schemas/SearchRadiusEstimate'
+    GeocodeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - city
+        - state
+      properties:
+        city:
+          type: string
+          minLength: 2
+          maxLength: 100
+          description: >-
+            Valor aparado com letras Unicode, marcas, espaços, pontos, apóstrofos ou hífens,
+            começando por letra. Apenas nome de cidade; não envie dados de pessoa ou endereço.
+          example: Campinas
+        state:
+          type: string
+          enum:
+            - AC
+            - AL
+            - AP
+            - AM
+            - BA
+            - CE
+            - DF
+            - ES
+            - GO
+            - MA
+            - MT
+            - MS
+            - MG
+            - PA
+            - PB
+            - PR
+            - PE
+            - PI
+            - RJ
+            - RN
+            - RS
+            - RO
+            - RR
+            - SC
+            - SP
+            - SE
+            - TO
+          example: SP
+        candidateId:
+          type: string
+          pattern: '^\d{1,20}$'
+          description: Identificador retornado pela pesquisa anterior, válido por até uma hora.
+          example: '123456789'
+    GeocodeCandidate:
+      type: object
+      required:
+        - candidateId
+        - city
+        - state
+        - label
+        - latitude
+        - longitude
+      properties:
+        candidateId:
+          type: string
+          example: '123456789'
+        city:
+          type: string
+          example: Campinas
+        state:
+          type: string
+          example: São Paulo
+        label:
+          type: string
+          example: Campinas, São Paulo, Brasil
+        latitude:
+          type: number
+          example: -22.9056
+        longitude:
+          type: number
+          example: -47.0608
+    ConfirmedLocation:
+      type: object
+      required:
+        - id
+        - city
+        - state
+        - label
+        - latitude
+        - longitude
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 00000000-0000-4000-8000-000000000101
+        city:
+          type: string
+          example: Campinas
+        state:
+          type: string
+          example: São Paulo
+        label:
+          type: string
+          example: Campinas, São Paulo, Brasil
+        latitude:
+          type: number
+          example: -22.9056
+        longitude:
+          type: number
+          example: -47.0608
+    GeocodeResponse:
+      type: object
+      required:
+        - candidates
+        - confirmedLocation
+      properties:
+        candidates:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/GeocodeCandidate'
+        confirmedLocation:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/ConfirmedLocation'
+    NearbyPlacesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - locationId
+      properties:
+        locationId:
+          type: string
+          format: uuid
+          description: Identificador efêmero emitido pela confirmação municipal.
+          example: 00000000-0000-4000-8000-000000000101
+        radiusKm:
+          type: number
+          minimum: 0.1
+          maximum: 10
+          default: 10
+          example: 10
+    NearbyPlace:
+      type: object
+      required:
+        - id
+        - name
+        - category
+        - latitude
+        - longitude
+        - distanceKm
+        - address
+      properties:
+        id:
+          type: string
+          example: node/123456
+        name:
+          type: string
+          nullable: true
+          example: Hospital Fictício
+        category:
+          type: string
+          enum:
+            - hospital
+            - health-unit
+            - police
+        latitude:
+          type: number
+          example: -22.906
+        longitude:
+          type: number
+          example: -47.061
+        distanceKm:
+          type: number
+          description: Distância aproximada em linha reta calculada por Haversine.
+          example: 1.24
+        address:
+          type: string
+          nullable: true
+          description: Endereço público somente quando informado no OpenStreetMap.
+          example: Avenida Fictícia 10 · Campinas
+    NearbyPlacesResponse:
+      type: object
+      required:
+        - places
+        - radiusKm
+      properties:
+        places:
+          type: array
+          maxItems: 40
+          items:
+            $ref: '#/components/schemas/NearbyPlace'
+        radiusKm:
+          type: number
+          maximum: 10
+          example: 10
     ValidationErrorDetail:
       type: object
       properties:

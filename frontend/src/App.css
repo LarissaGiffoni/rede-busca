@@ -2488,49 +2488,6 @@
   white-space: pre-wrap;
 }
 
-.detail-map-slot {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  margin-top: 20px;
-  padding: 16px;
-  border: 1px dashed rgb(201 164 92 / 35%);
-  border-radius: 2px;
-  background: #121212;
-}
-
-.detail-map-slot-icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid var(--color-rule);
-  border-radius: 2px;
-  color: var(--color-champagne);
-}
-
-.detail-map-slot-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--color-ivory);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.detail-map-slot-title svg {
-  color: var(--color-gold);
-}
-
-.detail-map-slot-caption {
-  margin: 6px 0 0;
-  color: var(--color-muted);
-  font-size: 11px;
-  line-height: 1.6;
-}
-
 .detail-circumstances-text {
   margin: 0;
   overflow-wrap: anywhere;
@@ -2671,5 +2628,366 @@
 @media (min-width: 1120px) {
   .pub-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.geolocation-panel {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  margin-top: 22px;
+  padding: clamp(16px, 3vw, 24px);
+  border: 1px solid var(--color-rule);
+  background: var(--color-graphite);
+}
+
+.geolocation-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  color: var(--color-champagne);
+}
+
+.geolocation-panel-heading > svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.geolocation-panel-heading h2 {
+  margin: 2px 0 0;
+  color: var(--color-ivory);
+  font-family: var(--font-editorial);
+  font-size: clamp(21px, 3vw, 27px);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.geolocation-panel-heading .question-step-kicker {
+  margin: 0;
+}
+
+.geolocation-privacy-note,
+.geolocation-simulation-note,
+.geolocation-auth-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.geolocation-simulation-note {
+  padding: 11px 13px;
+  border-left: 2px solid var(--color-gold);
+  background: rgb(201 164 92 / 7%);
+  color: var(--color-champagne);
+}
+
+.geolocation-confirm {
+  display: grid;
+  max-width: 560px;
+  gap: 11px;
+}
+
+.geolocation-confirmed {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.geolocation-confirmed strong {
+  color: var(--color-ivory);
+}
+
+.geolocation-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.geolocation-error {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  color: #ef9b91;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.geolocation-error > svg {
+  margin-top: 2px;
+}
+
+.geolocation-error p {
+  margin: 0;
+}
+
+.geolocation-error button {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.geolocation-auth-note {
+  max-width: 620px;
+}
+
+.geolocation-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-rule);
+}
+
+.geolocation-filters legend {
+  padding: 0 6px;
+  color: var(--color-muted);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.geolocation-filter-option {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ivory);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.geolocation-filter-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-gold);
+}
+
+.geolocation-map-frame {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-rule);
+  background: #e8e5de;
+}
+
+.geolocation-map {
+  width: 100%;
+  height: clamp(280px, 48vw, 430px);
+  min-height: 280px;
+  font-family: var(--font-sans);
+}
+
+.geolocation-map-loading {
+  display: grid;
+  min-height: 280px;
+  place-items: center;
+  color: #181818;
+  font-size: 13px;
+}
+
+.geolocation-marker-icon {
+  border: 0;
+  background: transparent;
+}
+
+.geolocation-marker {
+  display: block;
+  width: 17px;
+  height: 17px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 60%);
+}
+
+.geolocation-marker--reference {
+  width: 21px;
+  height: 21px;
+  border-color: #fff5dc;
+  background: var(--color-gold);
+}
+
+.geolocation-marker--hospital {
+  background: #c83939;
+}
+
+.geolocation-marker--health-unit {
+  background: #b98531;
+}
+
+.geolocation-marker--police {
+  background: #246db2;
+}
+
+.geolocation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 18px;
+  color: var(--color-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.geolocation-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.geolocation-legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border: 1px solid #fff;
+  border-radius: 50%;
+}
+
+.geolocation-legend-dot--reference {
+  background: var(--color-gold);
+}
+
+.geolocation-legend-dot--hospital {
+  background: #c83939;
+}
+
+.geolocation-legend-dot--health-unit {
+  background: #b98531;
+}
+
+.geolocation-legend-dot--police {
+  background: #246db2;
+}
+
+.geolocation-legend-circle {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px dashed var(--color-gold);
+  border-radius: 50%;
+}
+
+.geolocation-place-list {
+  min-width: 0;
+}
+
+.geolocation-place-list h3 {
+  margin: 0 0 9px;
+  color: var(--color-ivory);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.geolocation-place-list ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.geolocation-place-item {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-rule);
+  background: var(--color-ink);
+}
+
+.geolocation-place-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.geolocation-place-copy strong {
+  color: var(--color-ivory);
+  font-size: 12px;
+}
+
+.geolocation-focus-button {
+  flex: 0 0 auto;
+}
+
+.geolocation-report-link {
+  width: fit-content;
+  color: var(--color-champagne);
+  font-size: 11px;
+  text-underline-offset: 3px;
+}
+
+.geolocation-demo-preview {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 24px;
+  padding: 16px;
+  border: 1px dashed rgb(201 164 92 / 45%);
+  background: rgb(201 164 92 / 4%);
+}
+
+.geolocation-demo-preview h3 {
+  margin: 4px 0 6px;
+  color: var(--color-ivory);
+  font-family: var(--font-editorial);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.geolocation-demo-preview p:not(.question-step-kicker) {
+  max-width: 760px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.geolocation-demo-preview > button {
+  width: fit-content;
+}
+
+.geolocation-demo-content {
+  min-width: 0;
+}
+
+.leaflet-container {
+  color: #171717;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+}
+
+.leaflet-control-zoom a {
+  color: #181818 !important;
+}
+
+@media (max-width: 520px) {
+  .geolocation-place-item {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .geolocation-focus-button {
+    align-self: flex-start;
+  }
+
+  .geolocation-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

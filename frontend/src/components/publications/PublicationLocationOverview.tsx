@@ -1,15 +1,14 @@
-import { Compass, MapPin } from 'lucide-react'
 import { TRANSPORT_LABELS, type PublicPublication } from '../../types/publication'
 import { formatLongDateBR } from './publicationFormatters'
+import GeolocationExplorer from '../geolocation/GeolocationExplorer'
 
 interface PublicationLocationOverviewProps {
   publication: PublicPublication
 }
 
 /**
- * Organiza os dados de localidade aproximada em um componente dedicado,
- * estruturado para receber a camada cartográfica OpenStreetMap em etapa futura
- * sem expor endereços exatos, coordenadas precisas ou raio hipotético.
+ * Exibe referências municipais autorizadas sem divulgar endereço residencial
+ * exato nem raio individualizado para registros reais.
  */
 function PublicationLocationOverview({ publication }: PublicationLocationOverviewProps) {
   return (
@@ -49,26 +48,25 @@ function PublicationLocationOverview({ publication }: PublicationLocationOvervie
         </div>
       </dl>
 
-      <div
-        className="detail-map-slot"
-        data-map-provider="openstreetmap-pending"
-        aria-label="Espaço reservado para futura visualização cartográfica com OpenStreetMap"
-      >
-        <div className="detail-map-slot-icon" aria-hidden="true">
-          <Compass size={20} strokeWidth={1.35} />
-        </div>
-        <div>
-          <p className="detail-map-slot-title">
-            <MapPin size={14} aria-hidden="true" />
-            {publication.neighborhood} · {publication.city}, {publication.state}
-          </p>
-          <p className="detail-map-slot-caption">
-            Referência aproximada por bairro e município. A visualização cartográfica com
-            OpenStreetMap será integrada nesta área em uma próxima etapa, preservando a
-            privacidade do endereço exato.
-          </p>
-        </div>
-      </div>
+      <GeolocationExplorer
+        key={`${publication.city}:${publication.state}`}
+        city={publication.city}
+        state={publication.state}
+        simulationInput={
+          publication.visibility === 'PUBLIC_DEMO'
+            ? {
+                lastContactDate: publication.lastContactDate,
+                lastContactTime: publication.lastContactTime,
+                likelyTransport: publication.likelyTransport ?? 'unknown',
+              }
+            : undefined
+        }
+        simulationDescription={
+          publication.visibility === 'PUBLIC_DEMO'
+            ? 'Somente neste registro demonstrativo fictício: o círculo é uma simulação acadêmica ilustrativa, sem validade científica ou operacional, e não representa localização provável nem delimita busca real.'
+            : undefined
+        }
+      />
     </section>
   )
 }

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import authRoutes from './modules/auth/auth.routes';
+import geolocationRoutes from './modules/geolocation/geolocation.routes';
 import publicationsRoutes from './modules/publications/publications.routes';
 import searchRadiusRoutes from './modules/search-radius/search-radius.routes';
 
@@ -13,6 +14,7 @@ app.use(cors());
 app.use(express.json());
 
 app.use('/api/auth', authRoutes);
+app.use('/api/geolocation', geolocationRoutes);
 app.use('/api/publications', publicationsRoutes);
 app.use('/api/search-radius', searchRadiusRoutes);
 

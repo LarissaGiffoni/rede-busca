@@ -9,6 +9,7 @@ import PhotoPicker from '../components/questionnaire/PhotoPicker'
 import PrivacyAnswerField from '../components/questionnaire/PrivacyAnswerField'
 import QuestionnaireHeader from '../components/questionnaire/QuestionnaireHeader'
 import SearchRadiusEstimate from '../components/questionnaire/SearchRadiusEstimate'
+import GeolocationDemoPreview from '../components/geolocation/GeolocationDemoPreview'
 import {
   initialQuestionnaire,
   questionnaireSteps,
@@ -883,6 +884,7 @@ function MissingPersonFormPage() {
                 <p className="question-hint">Nenhuma fotografia selecionada.</p>
               )}
             </ReviewSection>
+            <GeolocationDemoPreview />
             <section className="review-preview" aria-labelledby="publication-preview-heading">
               <p className="question-step-kicker">Prévia da publicação</p>
               <h3 id="publication-preview-heading">
