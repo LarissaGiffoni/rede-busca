@@ -1,29 +1,13 @@
 import 'dotenv/config';
-import express from 'express';
-import cors from 'cors';
-import authRoutes from './modules/auth/auth.routes';
-import geolocationRoutes from './modules/geolocation/geolocation.routes';
-import publicationsRoutes from './modules/publications/publications.routes';
-import searchRadiusRoutes from './modules/search-radius/search-radius.routes';
+import { createApp } from './app';
+import { getJwtSecret } from './modules/auth/auth.jwt';
 
-const app = express();
+if (process.env.NODE_ENV === 'production') {
+  getJwtSecret();
+  if (!process.env.DATABASE_URL?.trim()) throw new Error('DATABASE_URL deve ser configurada.');
+}
 
-// Permite que o frontend acesse o backend
-app.use(cors());
-// Permite que o backend entenda JSON
-app.use(express.json());
-
-app.use('/api/auth', authRoutes);
-app.use('/api/geolocation', geolocationRoutes);
-app.use('/api/publications', publicationsRoutes);
-app.use('/api/search-radius', searchRadiusRoutes);
-
-// Rota de teste (Health Check)
-app.get('/health', (req, res) => {
-  res.json({ status: 'OK', message: 'Backend do Rede Busca está rodando!' });
-});
-
-const PORT = 3000;
-app.listen(PORT, () => {
-  console.log(`🚀 Servidor rodando na porta ${PORT}`);
+const port = Number(process.env.PORT ?? 3000);
+createApp().listen(port, '0.0.0.0', () => {
+  console.log(`Servidor rodando na porta ${port}`);
 });

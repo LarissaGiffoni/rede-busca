@@ -28,7 +28,16 @@ function getApiBaseUrl() {
   const configuredUrl = import.meta.env.VITE_API_URL?.trim()
 
   if (configuredUrl) {
-    return configuredUrl.replace(/\/+$/, '')
+    try {
+      const url = new URL(configuredUrl)
+      if (!url.username && !url.password && !url.search && !url.hash &&
+        (url.protocol === 'https:' || (import.meta.env.DEV && url.protocol === 'http:'))) {
+        return configuredUrl.replace(/\/+$/, '')
+      }
+    } catch {
+      // A mensagem de configuração também cobre URLs malformadas.
+    }
+    throw new ApiError('Configure uma URL HTTPS válida para a API.', 0)
   }
 
   if (import.meta.env.DEV) {
@@ -58,14 +67,17 @@ function parseDetails(value: unknown): ApiValidationDetail[] {
   })
 }
 
+export function apiRequest<T>(path: string, options?: RequestOptions): Promise<T>
+export function apiRequest(path: string, options: RequestOptions, responseType: 'blob'): Promise<Blob>
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
-): Promise<T> {
+  responseType: 'json' | 'blob' = 'json',
+): Promise<T | Blob> {
   const { token, ...requestOptions } = options
   const headers = new Headers(requestOptions.headers)
 
-  if (requestOptions.body && !headers.has('Content-Type')) {
+  if (requestOptions.body && !(requestOptions.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   if (token) {
@@ -88,6 +100,8 @@ export async function apiRequest<T>(
 
     throw error
   }
+
+  if (response.ok && responseType === 'blob') return response.blob()
 
   const responseText = await response.text()
   let payload: unknown

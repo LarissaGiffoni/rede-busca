@@ -4,16 +4,18 @@ import { Link } from 'react-router-dom'
 import AppFooter from '../components/layout/AppFooter'
 import AppNavbar from '../components/layout/AppNavbar'
 import PublicationCard from '../components/publications/PublicationCard'
-import { FuturePublicationStatusControl } from '../components/publications/PublicationStatusBadge'
+import PublicationStatusControl from '../components/publications/PublicationStatusControl'
+import PublicationStatusFilter from '../components/publications/PublicationStatusFilter'
 import { useAuth } from '../contexts/AuthContext'
 import { ApiError } from '../services/api'
 import { listMyPublications } from '../services/publications.service'
-import type { PaginationMeta, PublicPublication } from '../types/publication'
+import type { PaginationMeta, PublicationStatus, PublicPublication } from '../types/publication'
 
 const PAGE_SIZE = 9
 
 function MyPublicationsPage() {
   const { token, signOut } = useAuth()
+  const [status, setStatus] = useState<PublicationStatus | ''>('')
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
   const [publications, setPublications] = useState<PublicPublication[]>([])
   const [pagination, setPagination] = useState<PaginationMeta>({
@@ -23,6 +25,8 @@ function MyPublicationsPage() {
     totalPages: 0,
     hasMore: false,
   })
+  const [revision, setRevision] = useState(0)
+  const [statusNotice, setStatusNotice] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -40,7 +44,7 @@ function MyPublicationsPage() {
       setErrorMessage('')
 
       try {
-        const result = await listMyPublications({ page, limit: PAGE_SIZE, sort }, token)
+        const result = await listMyPublications({ page, limit: PAGE_SIZE, sort, status: status || undefined }, token)
         if (requestId !== requestIdRef.current) return
 
         setPublications((current) =>
@@ -65,14 +69,14 @@ function MyPublicationsPage() {
         }
       }
     },
-    [signOut, sort, token],
+    [signOut, sort, status, token],
   )
 
   useEffect(() => {
     if (!token) return
     const requestId = ++requestIdRef.current
 
-    listMyPublications({ page: 1, limit: PAGE_SIZE, sort }, token)
+    listMyPublications({ page: 1, limit: PAGE_SIZE, sort, status: status || undefined }, token)
       .then((result) => {
         if (requestId !== requestIdRef.current) return
         setPublications(result.publications)
@@ -101,7 +105,7 @@ function MyPublicationsPage() {
     return () => {
       requestIdRef.current += 1
     }
-  }, [signOut, sort, token])
+  }, [revision, signOut, sort, status, token])
 
   return (
     <div className="app-shell">
@@ -130,8 +134,7 @@ function MyPublicationsPage() {
         <div className="feed-mode-notice" role="note">
           <LockKeyhole size={16} aria-hidden="true" />
           <p>
-            Somente os registros vinculados ao seu usuário autenticado são listados aqui. A
-            alteração de status será disponibilizada em uma próxima etapa.
+            Você pode atualizar o status dos seus registros nesta página.
           </p>
         </div>
 
@@ -151,6 +154,14 @@ function MyPublicationsPage() {
               )}
             </div>
 
+            <PublicationStatusFilter
+              id="mine-status-select"
+              value={status}
+              onChange={(value) => {
+                setLoading(true)
+                setStatus(value)
+              }}
+            />
             <div className="mine-sort-field">
               <label className="visually-hidden" htmlFor="mine-sort-select">
                 Ordenar minhas publicações
@@ -173,6 +184,7 @@ function MyPublicationsPage() {
             </div>
           </div>
 
+          {statusNotice && <p className="detail-feedback" role="status">{statusNotice}</p>}
           {loading ? (
             <div className="pub-grid" role="status" aria-label="Carregando suas publicações">
               {[1, 2].map((item) => (
@@ -199,6 +211,10 @@ function MyPublicationsPage() {
                   Tentar novamente
                 </button>
               </div>
+            </div>
+          ) : publications.length === 0 && status ? (
+            <div className="feed-state-box" role="status">
+              <h3>Nenhuma publicação com esse status</h3>
             </div>
           ) : publications.length === 0 ? (
             <div className="feed-state-box" role="status">
@@ -227,9 +243,14 @@ function MyPublicationsPage() {
                     publication={publication}
                     from="mine"
                     extraSection={
-                      <FuturePublicationStatusControl
+                      <PublicationStatusControl
                         publicationId={publication.id}
                         currentStatus={publication.status}
+                        onUpdated={() => {
+                          setStatusNotice('Status atualizado.')
+                          setLoading(true)
+                          setRevision((current) => current + 1)
+                        }}
                       />
                     }
                   />

@@ -29,6 +29,12 @@ enum PublicationPoliceReportAnswer {
   PREFER_NOT_TO_SAY @map("prefer-not-to-say")
 }
 
+enum PublicationStatus {
+  OPEN
+  LOCATED
+  CLOSED
+}
+
 model Publication {
   id                      String                     @id @default(uuid())
   authorId                String
@@ -47,9 +53,12 @@ model Publication {
   circumstances           String?
   likelyTransport         PublicationTransportMode?
   createdAt               DateTime                   @default(now()) @db.Timestamptz(3)
+  status                  PublicationStatus          @default(OPEN)
+  photos                  PublicationPhoto[]
   privateDetails          PublicationPrivateDetails?
 
   @@index([authorId])
+  @@index([authorId, status])
   @@map("tbl_002_publication")
 }
 
@@ -80,4 +89,14 @@ model PublicationPrivateDetails {
   legalGuardianConsentIp                 String?
 
   @@map("tbl_003_publication_private_details")
+}
+
+model PublicationPhoto {
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  position      Int
+  content       Bytes
+
+  @@id([publicationId, position])
+  @@map("tbl_004_publication_photo")
 }

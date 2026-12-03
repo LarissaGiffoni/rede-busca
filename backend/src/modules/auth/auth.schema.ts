@@ -6,20 +6,21 @@ export const emailSchema = z
   .toLowerCase()
   .pipe(z.email('E-mail inválido'));
 
-export const registerSchema = z.object({
+const passwordSchema = z.string()
+  .min(8, 'A senha deve ter pelo menos 8 caracteres')
+  .refine((password) => Buffer.byteLength(password, 'utf8') <= 72, {
+    message: 'A senha não pode exceder 72 bytes',
+  });
+
+export const registerSchema = z.strictObject({
   name: z.string().trim().min(1, 'Nome é obrigatório'),
   email: emailSchema,
-  password: z
-    .string()
-    .min(8, 'A senha deve ter pelo menos 8 caracteres')
-    .refine((password) => Buffer.byteLength(password, 'utf8') <= 72, {
-      message: 'A senha não pode exceder 72 bytes',
-    }),
+  password: passwordSchema,
 });
 
-export const loginSchema = z.object({
+export const loginSchema = z.strictObject({
   email: emailSchema,
-  password: z.string().min(8, 'A senha deve ter pelo menos 8 caracteres'),
+  password: passwordSchema,
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;

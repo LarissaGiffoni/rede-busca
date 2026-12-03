@@ -1,8 +1,10 @@
 import { apiRequest } from './api'
+import { isPublicationPhotoPath } from '../types/publication'
 import type {
   PublicationDetailResponse,
   PublicationListFilters,
   PublicationListResponse,
+  PublicationStatus,
 } from '../types/publication'
 import type { MissingPersonQuestionnaire, SensitiveAnswer } from '../types/questionnaire'
 
@@ -53,11 +55,19 @@ export function publicationPayload(answers: MissingPersonQuestionnaire) {
 export async function publishQuestionnaire(
   answers: MissingPersonQuestionnaire,
   token: string,
+  photos: readonly File[] = [],
 ): Promise<{ id: string }> {
+  let body: string | FormData = JSON.stringify(publicationPayload(answers))
+  if (photos.length) {
+    const form = new FormData()
+    form.set('publication', body)
+    for (const photo of photos) form.append('photos', photo)
+    body = form
+  }
   const response = await apiRequest<{ publication?: { id?: string } }>('/api/publications', {
     method: 'POST',
     token,
-    body: JSON.stringify(publicationPayload(answers)),
+    body,
   })
   if (typeof response?.publication?.id !== 'string' || !response.publication.id) {
     throw new Error('A criação da publicação não foi confirmada.')
@@ -73,6 +83,7 @@ function buildPublicationsQuery(filters: PublicationListFilters): string {
   if (filters.search?.trim()) params.set('search', filters.search.trim())
   if (filters.state?.trim()) params.set('state', filters.state.trim().toUpperCase())
   if (filters.city?.trim()) params.set('city', filters.city.trim())
+  if (filters.status) params.set('status', filters.status)
   if (filters.sort) params.set('sort', filters.sort)
 
   const queryString = params.toString()
@@ -115,5 +126,19 @@ export function getPublicationById(
       method: 'GET',
       token: token ?? undefined,
     },
+  )
+}
+
+export function getPublicationPhoto(path: string, token: string, signal: AbortSignal) {
+  if (!isPublicationPhotoPath(path)) {
+    throw new Error('Caminho da fotografia inválido.')
+  }
+  return apiRequest(path, { token, signal, cache: 'no-store' }, 'blob')
+}
+
+export function changePublicationStatus(id: string, status: PublicationStatus, token: string) {
+  return apiRequest<{ publication: { id: string; status: PublicationStatus } }>(
+    `/api/publications/${encodeURIComponent(id)}/status`,
+    { method: 'PATCH', token, body: JSON.stringify({ status }) },
   )
 }

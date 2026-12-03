@@ -68,6 +68,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/auth/login:
@@ -102,6 +104,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/auth/me:
@@ -123,6 +127,8 @@ paths:
                     $ref: '#/components/schemas/PublicUser'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/publications:
@@ -132,7 +138,7 @@ paths:
       summary: Lista publicações paginadas com pesquisa e filtros
       description: >-
         Lista publicações com suporte a paginação, pesquisa por nome, cidade e estado,
-        filtros por estado e cidade e ordenação por data (`newest` padrão ou `oldest`).
+        filtro por status e ordenação por data (`newest` padrão ou `oldest`).
         Por padrão, registros não aprovados para divulgação ficam restritos ao proprietário
         autenticado. Quando `DEMO_FEED_ENABLED=true`, o feed compartilhado exibe exclusivamente
         registros fictícios autorizados para demonstração acadêmica, sem misturar dados reais
@@ -147,6 +153,7 @@ paths:
         - $ref: '#/components/parameters/StateParam'
         - $ref: '#/components/parameters/CityParam'
         - $ref: '#/components/parameters/SortParam'
+        - $ref: '#/components/parameters/PublicationStatusParam'
       responses:
         '200':
           description: Listagem paginada de publicações autorizadas
@@ -158,12 +165,18 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
     post:
       tags:
         - Publications
       summary: Cria uma nova publicação de desaparecimento
+      description: >-
+        O status inicial é OPEN. Publicação, dados privados e imagens são gravados juntos.
+        Fotografias são opcionais e ficam disponíveis exclusivamente ao proprietário.
+        Para menores de 18 anos exige a autorização declarada pelo responsável legal.
       security:
         - bearerAuth: []
       requestBody:
@@ -172,6 +185,29 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/CreatePublicationRequest'
+          multipart/form-data:
+            schema:
+              type: object
+              required: [publication]
+              additionalProperties: false
+              properties:
+                publication:
+                  type: string
+                  description: JSON serializado conforme CreatePublicationRequest, até 100 KiB.
+                photos:
+                  type: array
+                  maxItems: 3
+                  description: >-
+                    Partes de arquivo repetidas, com a fotografia principal primeiro.
+                    JPEG, PNG ou WebP estáticos, até 5 MiB e 16 megapixels por imagem,
+                    com extensão, MIME e conteúdo compatíveis. Requer
+                    privateDetails.responsibilityConfirmed igual a true.
+                  items:
+                    type: string
+                    format: binary
+            encoding:
+              photos:
+                contentType: image/jpeg, image/png, image/webp
       responses:
         '201':
           description: Publicação registrada
@@ -188,6 +224,12 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '413':
+          description: Corpo JSON ou fotografia acima do limite de tamanho.
+        '503':
+          description: Limite de envios simultâneos atingido. Uma nova tentativa pode ser feita depois.
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/publications/mine:
@@ -208,6 +250,7 @@ paths:
         - $ref: '#/components/parameters/StateParam'
         - $ref: '#/components/parameters/CityParam'
         - $ref: '#/components/parameters/SortParam'
+        - $ref: '#/components/parameters/PublicationStatusParam'
       responses:
         '200':
           description: Listagem paginada das publicações do usuário autenticado
@@ -219,6 +262,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/publications/{id}:
@@ -227,9 +272,9 @@ paths:
         - Publications
       summary: Consulta os detalhes públicos autorizados de uma publicação
       description: >-
-        Retorna os detalhes sanitizados de uma publicação pelo seu UUID. Registros não
-        aprovados para divulgação pública exigem autenticação do proprietário; usuários
-        não proprietários recebem `403` e chamadas sem autenticação recebem `401`.
+        Exemplos fictícios podem ser consultados anonimamente quando o modo demo está ativo.
+        Para os demais identificadores, a API exige JWT e retorna 404 quando o registro
+        é inexistente ou pertence a outra conta.
       security:
         - {}
         - bearerAuth: []
@@ -253,10 +298,106 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
-        '403':
-          $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/{id}/status:
+    patch:
+      tags: [Publications]
+      summary: Altera o status de uma publicação própria
+      description: >-
+        OPEN pode avançar para LOCATED ou CLOSED. LOCATED pode avançar para CLOSED.
+        Registros inexistentes ou de outra conta retornam 404. CLOSED é terminal. Enviar o status atual é uma operação sem efeito.
+        Transições inválidas e conflitos de concorrência retornam 409.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status:
+                  $ref: '#/components/schemas/PublicationStatus'
+      responses:
+        '200':
+          description: Status confirmado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [publication]
+                properties:
+                  publication:
+                    type: object
+                    required: [id, status]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        $ref: '#/components/schemas/PublicationStatus'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          description: Transição proibida ou alteração concorrente.
+        '413':
+          description: Corpo JSON acima do limite de tamanho.
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/{id}/photos/{position}:
+    get:
+      tags: [Publications]
+      summary: Obtém uma fotografia privada de publicação própria
+      description: >-
+        Retorna uma imagem WebP recodificada sem EXIF, XMP ou ICC. A ausência de
+        permissão e a ausência da imagem retornam a mesma resposta 404.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdParam'
+        - name: position
+          in: path
+          required: true
+          description: Posição da fotografia. Zero identifica a principal.
+          schema:
+            type: integer
+            enum: [0, 1, 2]
+      responses:
+        '200':
+          description: Fotografia privada
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: 'private, no-store'
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/search-radius/calculate:
@@ -359,6 +500,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/geolocation/geocode:
@@ -409,12 +552,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '429':
-          description: Fila de consultas temporariamente ocupada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: Resposta inválida do provedor externo
           content:
@@ -433,6 +570,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
   /api/geolocation/nearby-places:
@@ -480,12 +619,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '429':
-          description: Fila de consulta temporariamente ocupada
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '502':
           description: Resposta inválida do provedor externo
           content:
@@ -504,6 +637,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
 components:
@@ -513,6 +648,17 @@ components:
       scheme: bearer
       bearerFormat: JWT
   responses:
+    RateLimitError:
+      description: Limite de requisições atingido ou fila temporariamente ocupada.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Tempo para repetir a requisição, emitido pelo limitador da API.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     ValidationError:
       description: Dados inválidos na requisição
       content:
@@ -588,6 +734,20 @@ components:
       schema:
         type: string
         maxLength: 100
+    PublicationStatusParam:
+      name: status
+      in: query
+      required: false
+      description: Filtra publicações pelo status atual antes da paginação.
+      schema:
+        $ref: '#/components/schemas/PublicationStatus'
+    PublicationIdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     SortParam:
       name: sort
       in: query
@@ -618,6 +778,7 @@ components:
           format: date-time
     RegisterRequest:
       type: object
+      additionalProperties: false
       required:
         - name
         - email
@@ -634,9 +795,11 @@ components:
         password:
           type: string
           minLength: 8
+          description: Até 72 bytes em UTF-8.
           example: SenhaFicticia123
     LoginRequest:
       type: object
+      additionalProperties: false
       required:
         - email
         - password
@@ -648,6 +811,7 @@ components:
         password:
           type: string
           minLength: 8
+          description: Até 72 bytes em UTF-8.
           example: SenhaFicticia123
     CreatePublicationRequest:
       type: object
@@ -813,6 +977,7 @@ components:
         - neighborhood
         - clothing
         - circumstances
+        - status
         - likelyTransport
         - createdAt
       properties:
@@ -871,6 +1036,8 @@ components:
             - VEHICLE
             - PUBLIC_TRANSPORT
             - UNKNOWN
+        status:
+          $ref: '#/components/schemas/PublicationStatus'
         createdAt:
           type: string
           format: date-time
@@ -916,6 +1083,7 @@ components:
         - visibility
         - isOwner
         - photoUrl
+        - photoUrls
         - createdAt
       properties:
         id:
@@ -977,7 +1145,15 @@ components:
         photoUrl:
           type: string
           nullable: true
+          description: Caminho relativo da fotografia principal. A leitura exige o JWT do proprietário.
           example: null
+        photoUrls:
+          type: array
+          maxItems: 3
+          description: Caminhos protegidos em ordem, com a fotografia principal primeiro.
+          items:
+            type: string
+          example: []
         createdAt:
           type: string
           format: date-time

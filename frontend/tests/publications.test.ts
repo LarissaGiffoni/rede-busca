@@ -4,8 +4,8 @@ import {
   formatDateBR,
   formatLongDateBR,
   getInitials,
-  isSafeHttpUrl,
 } from '../src/components/publications/publicationFormatters.ts'
+import { isPublicationPhotoPath } from '../src/types/publication.ts'
 
 test('formata datas YYYY-MM-DD para o padrão pt-BR sem deslocamento de fuso', () => {
   assert.equal(formatDateBR('2026-11-28'), '28/11/2026')
@@ -14,13 +14,15 @@ test('formata datas YYYY-MM-DD para o padrão pt-BR sem deslocamento de fuso', (
   assert.equal(formatLongDateBR('2026-11-28'), '28 de novembro de 2026')
 })
 
-test('valida URLs de imagem permitindo apenas http e https contra XSS', () => {
-  assert.equal(isSafeHttpUrl('https://exemplo.com/foto.jpg'), true)
-  assert.equal(isSafeHttpUrl('http://localhost:3000/foto.png'), true)
-  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false)
-  assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false)
-  assert.equal(isSafeHttpUrl(null), false)
-  assert.equal(isSafeHttpUrl(''), false)
+test('restringe a leitura com JWT aos caminhos de fotografias da API', () => {
+  const path = '/api/publications/10000000-0000-4000-8000-000000000001/photos'
+  assert.equal(isPublicationPhotoPath(`${path}/0`), true)
+  assert.equal(isPublicationPhotoPath(`${path}/3`), false)
+  assert.equal(isPublicationPhotoPath(`${path}/0?auth=token`), false)
+  assert.equal(isPublicationPhotoPath(`${path}/../status`), false)
+  assert.equal(isPublicationPhotoPath(`https://exemplo.com${path}/0`), false)
+  assert.equal(isPublicationPhotoPath('data:text/html,<script>alert(1)</script>'), false)
+  assert.equal(isPublicationPhotoPath(null), false)
 })
 
 test('gera iniciais corretas para o placeholder editorial', () => {

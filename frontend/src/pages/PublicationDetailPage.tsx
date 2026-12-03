@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import AppFooter from '../components/layout/AppFooter'
 import AppNavbar from '../components/layout/AppNavbar'
 import PublicationLocationOverview from '../components/publications/PublicationLocationOverview'
+import PublicationStatusControl from '../components/publications/PublicationStatusControl'
 import PublicationPhoto from '../components/publications/PublicationPhoto'
 import { PublicationStatusBadge } from '../components/publications/PublicationStatusBadge'
 import { useAuth } from '../contexts/AuthContext'
@@ -31,7 +32,14 @@ function PublicationDetailPage() {
   const navigate = useNavigate()
   const locationState = location.state as DetailLocationState
 
-  const [publication, setPublication] = useState<PublicPublication | null>(null)
+  const [loadedPublication, setPublication] = useState<{
+    data: PublicPublication
+    token: string | null
+  } | null>(null)
+  const publication = loadedPublication && loadedPublication.data.id === id &&
+    (loadedPublication.data.visibility === 'PUBLIC_DEMO' || (token && loadedPublication.token === token))
+    ? loadedPublication.data
+    : null
   const [loading, setLoading] = useState(true)
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
@@ -51,7 +59,7 @@ function PublicationDetailPage() {
 
     try {
       const result = await getPublicationById(id, token)
-      setPublication(result.publication)
+      setPublication({ data: result.publication, token })
     } catch (error) {
       setPublication(null)
       if (error instanceof ApiError) {
@@ -73,7 +81,7 @@ function PublicationDetailPage() {
     getPublicationById(id, token)
       .then((result) => {
         if (!active) return
-        setPublication(result.publication)
+        setPublication({ data: result.publication, token })
         setErrorStatus(null)
         setErrorMessage('')
       })
@@ -121,7 +129,7 @@ function PublicationDetailPage() {
   }
 
   const handleShare = async () => {
-    if (!publication) return
+    if (publication?.visibility !== 'PUBLIC_DEMO') return
     const shareUrl = window.location.href
     if (typeof navigator.share === 'function') {
       try {
@@ -182,25 +190,6 @@ function PublicationDetailPage() {
                   state={{ from: location }}
                 >
                   Entrar para verificar acesso
-                </Link>
-              </div>
-            </div>
-          </section>
-        ) : errorStatus === 403 ? (
-          <section className="feed-state-box detail-restricted-box" aria-labelledby="forbidden-heading">
-            <LockKeyhole size={22} aria-hidden="true" />
-            <div>
-              <h1 id="forbidden-heading">Sem permissão de visualização</h1>
-              <p>
-                Este registro permanece privado e não foi autorizado para divulgação compartilhada.
-                Apenas o usuário que criou a publicação pode acessá-lo.
-              </p>
-              <div className="feed-state-actions">
-                <Link className="question-continue" to="/dashboard">
-                  Voltar para publicações
-                </Link>
-                <Link className="question-back" to="/minhas-publicacoes">
-                  Ir para Minhas publicações
                 </Link>
               </div>
             </div>
@@ -280,15 +269,29 @@ function PublicationDetailPage() {
                   {publication.age} anos · {publication.city}, {publication.state}
                 </p>
 
+                {publication.isOwner && (
+                  <PublicationStatusControl
+                    key={publication.id}
+                    publicationId={publication.id}
+                    currentStatus={publication.status}
+                    onUpdated={(status) => {
+                      setPublication((current) => current?.data.id === publication.id && current.token === token
+                        ? { ...current, data: { ...current.data, status } }
+                        : current)
+                    }}
+                  />
+                )}
                 <div className="detail-share-actions">
-                  <button
-                    className="question-continue"
-                    type="button"
-                    onClick={() => void handleShare()}
-                  >
-                    <Share2 size={15} aria-hidden="true" />
-                    Compartilhar
-                  </button>
+                  {publication.visibility === 'PUBLIC_DEMO' && (
+                    <button
+                      className="question-continue"
+                      type="button"
+                      onClick={() => void handleShare()}
+                    >
+                      <Share2 size={15} aria-hidden="true" />
+                      Compartilhar
+                    </button>
+                  )}
                   <button
                     className="question-back"
                     type="button"
@@ -306,6 +309,14 @@ function PublicationDetailPage() {
                 )}
               </div>
             </header>
+            {(publication.photoUrls?.length ?? 0) > 1 && (
+              <section className="pub-grid" aria-label="Fotografias adicionais">
+                {publication.photoUrls?.slice(1).map((path) => (
+                  <PublicationPhoto key={path} photoUrl={path} personName={publication.personName} />
+                ))}
+              </section>
+            )}
+
 
             <section className="detail-section" aria-labelledby="physical-characteristics-heading">
               <div className="detail-section-header">

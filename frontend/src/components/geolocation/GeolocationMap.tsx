@@ -3,7 +3,7 @@ import L from 'leaflet'
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
-import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
+import { Circle, MapContainer, Marker, Popup, TileLayer, ZoomControl, useMap, useMapEvents } from 'react-leaflet'
 import type { ConfirmedLocation, NearbyPlace } from '../../types/geolocation'
 import { NEARBY_PLACE_CATEGORY_LABELS } from '../../types/geolocation'
 
@@ -38,6 +38,13 @@ function MapViewport({
   focusedPlace: NearbyPlace | null
 }) {
   const map = useMap()
+  useMapEvents({
+    popupopen: ({ popup }) => {
+      popup.getElement()
+        ?.querySelector('.leaflet-popup-close-button')
+        ?.setAttribute('aria-label', 'Fechar informações do mapa')
+    },
+  })
 
   useEffect(() => {
     if (focusedPlace) {
@@ -90,11 +97,13 @@ function GeolocationMap({
         minZoom={5}
         maxZoom={19}
         scrollWheelZoom
+        zoomControl={false}
         className="geolocation-map"
       >
+        <ZoomControl zoomInTitle="Ampliar mapa" zoomOutTitle="Reduzir mapa" />
         <TileLayer
           url={tileUrl}
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">Colaboradores do OpenStreetMap</a>'
         />
         <MapViewport
           location={location}
@@ -139,7 +148,7 @@ function GeolocationMap({
               <br />
               {NEARBY_PLACE_CATEGORY_LABELS[place.category]}
               <br />
-              Aproximadamente {place.distanceKm.toFixed(2)} km do ponto de referência.
+              Aproximadamente {place.distanceKm.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km do ponto de referência.
             </Popup>
           </Marker>
         ))}

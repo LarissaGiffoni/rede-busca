@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 
 export class JwtConfigurationError extends Error {
   constructor() {
-    super('JWT_SECRET must be configured with at least 32 bytes');
+    super('JWT_SECRET deve ser configurada com pelo menos 32 bytes');
     this.name = 'JwtConfigurationError';
   }
 }

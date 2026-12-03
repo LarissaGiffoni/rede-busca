@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react'
+import { useAuth } from '../../contexts/AuthContext'
+import { getPublicationPhoto } from '../../services/publications.service'
 import { UserRound } from 'lucide-react'
-import { getInitials, isSafeHttpUrl } from './publicationFormatters'
+import { getInitials } from './publicationFormatters'
 
 interface PublicationPhotoProps {
   photoUrl: string | null
@@ -12,11 +15,35 @@ function PublicationPhoto({
   personName,
   variant = 'card',
 }: PublicationPhotoProps) {
-  if (isSafeHttpUrl(photoUrl)) {
+  const { token } = useAuth()
+  const [photo, setPhoto] = useState<{ path: string; token: string; url: string } | null>(null)
+
+  useEffect(() => {
+    if (!photoUrl || !token) return
+    const controller = new AbortController()
+    let url: string | undefined
+
+    getPublicationPhoto(photoUrl, token, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return
+        url = URL.createObjectURL(blob)
+        setPhoto({ path: photoUrl, token, url })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPhoto(null)
+      })
+
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [photoUrl, token])
+
+  if (photo && photo.path === photoUrl && photo.token === token) {
     return (
       <div className={`pub-photo-frame pub-photo-${variant}`}>
         <img
-          src={photoUrl}
+          src={photo.url}
           alt={`Fotografia autorizada de ${personName}`}
           loading="lazy"
         />
@@ -27,7 +54,7 @@ function PublicationPhoto({
   return (
     <div
       className={`pub-photo-frame pub-photo-placeholder pub-photo-${variant}`}
-      aria-label={`Sem fotografia cadastrada para ${personName}`}
+      aria-label={`Fotografia indisponível para ${personName}`}
     >
       <div className="pub-photo-placeholder-inner">
         <span className="pub-photo-emblem" aria-hidden="true">

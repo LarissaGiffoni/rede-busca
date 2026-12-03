@@ -70,6 +70,13 @@ export function validatePublicationCreation(body: unknown, user: { id: string })
 const emptyToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
+const publicationStatus = z.enum(['OPEN', 'LOCATED', 'CLOSED'], 'Status inválido');
+export const publicationStatusUpdateSchema = z.strictObject({ status: publicationStatus });
+export const publicationPhotoParamsSchema = z.strictObject({
+  id: z.uuid('Identificador de publicação inválido'),
+  position: z.enum(['0', '1', '2'], 'Posição da fotografia inválida').transform(Number),
+});
+
 export const publicationListQuerySchema = z.strictObject({
   page: z.preprocess(
     emptyToUndefined,
@@ -105,6 +112,7 @@ export const publicationListQuerySchema = z.strictObject({
     emptyToUndefined,
     z.string('Informe uma cidade válida').trim().max(100, 'A cidade deve ter no máximo 100 caracteres').optional(),
   ),
+  status: z.preprocess(emptyToUndefined, publicationStatus.optional()),
   sort: z.preprocess(
     emptyToUndefined,
     z.enum(['newest', 'oldest'], 'Ordenação inválida').default('newest'),

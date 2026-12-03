@@ -91,7 +91,7 @@ O projeto é desenvolvido como parte da graduação em Engenharia de Software do
 - [ ] Feed público de desaparecimentos.
 - [ ] Pesquisa e filtragem de publicações.
 - [ ] Página individual de desaparecimento.
-- [ ] Compartilhamento de publicações.
+- [x] Compartilhamento de registros fictícios no modo demonstração.
 - [ ] Atualização do status de desaparecimento.
 - [ ] Registro de desfecho.
 - [ ] Comentários e curtidas.
@@ -220,114 +220,57 @@ A documentação inicial da API está disponível em `backend/openapi.yaml`.
 
 ## Instalação e execução
 
-### Pré-requisitos
-
-- Node.js
-- npm
-- Git
-- PostgreSQL
-
-### Clonar o repositório
+Use Node.js 24, npm e Git. Para executar fluxos com persistência, use a conexão autorizada com o PostgreSQL já existente. A suíte automatizada pode rodar sem banco ou credenciais reais.
 
 ```bash
 git clone https://github.com/LarissaGiffoni/rede-busca.git
 cd rede-busca
 ```
 
-### Configurar o backend
+### Backend
 
 ```bash
 cd backend
-npm ci
-```
-
-Crie um arquivo `.env` dentro da pasta `backend`:
-
-```env
-DATABASE_URL="postgresql://USUARIO:SENHA@localhost:5432/rede_busca_dev?schema=public"
-JWT_SECRET="SUA_CHAVE_SECRETA"
-```
-
-Utilize as credenciais do seu ambiente de desenvolvimento e uma chave JWT gerada aleatoriamente.
-
-### Configurar o banco de dados
-
-```bash
-npx prisma migrate deploy
-npx prisma generate
-```
-
-### Executar o backend
-
-```bash
+npm ci --include=dev
+cp .env.example .env
+npm run db:generate
 npm run dev
 ```
 
-O backend estará disponível em:
+Preencha `DATABASE_URL` e `JWT_SECRET` no arquivo ignorado pelo Git antes de usar a API autenticada. Para o JWT, use um segredo exclusivo de pelo menos 32 bytes aleatórios. Ajuste `FRONTEND_ORIGINS` se a interface usar outra origem. Em desenvolvimento, a API serve em `http://localhost:3000` e `GET /health` verifica o processo HTTP. A geração do cliente e o start padrão dispensam migrations automáticas. A aplicação do histórico depende da janela de deploy autorizada.
 
-http://localhost:3000
-
-### Configurar e executar o frontend
+### Frontend
 
 Em outro terminal, a partir da raiz do projeto:
 
 ```bash
 cd frontend
-npm ci
+npm ci --include=dev
+cp .env.example .env
 npm run dev
 ```
 
-O frontend estará disponível, por padrão, em:
+Abra `http://localhost:5173`. `VITE_API_URL` aponta para a origem da API e é incorporada no build. Use a URL HTTPS do backend no Render para produção. Variáveis `VITE_*` fazem parte do código entregue ao navegador.
 
-http://localhost:5173
+### Verificações
+
+| Diretório | Comandos |
+|---|---|
+| `backend/` | `npm run db:generate`, `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm audit` |
+| `frontend/` | `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm audit` |
+
+Os testes HTTP abrem portas temporárias em loopback e usam dependências simuladas. O [relatório de testes finais](documento/RELATORIO_TESTES_FINAIS.md) identifica o que ainda depende do ambiente remoto.
+
+## Deploy da entrega acadêmica
+
+1. Configure o serviço web existente no Render com raiz `backend/`, Node 24, build `npm ci --include=dev && npm run build`, start `npm start` e health check em `/health`. O [Blueprint](render.yaml) serve como configuração para quem ainda precisa criar o serviço web.
+2. Use o PostgreSQL existente. Defina `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV=production`, `FRONTEND_ORIGINS`, `TRUST_PROXY_HOPS` e `DEMO_FEED_ENABLED=false` de acordo com o [guia de deploy](documento/GUIA_DEPLOY.md). O guia explica como aplicar as migrations em uma janela autorizada, inclusive em plano gratuito.
+3. Na Vercel, configure raiz `frontend/`, preset Vite, Node 24 e `VITE_API_URL` apontando para o backend HTTPS. O arquivo [vercel.json](frontend/vercel.json) configura instalação, build, saída `dist/` e rotas diretas do React Router.
+4. Valide CORS, health check, autenticação, autorização entre contas e persistência após reinício com dados sintéticos.
 
 ## Segurança e privacidade
 
-O sistema foi desenvolvido considerando princípios de segurança da informação e proteção de dados pessoais.
-
-Entre as práticas implementadas estão:
-
-- Autenticação utilizando JWT.
-- Proteção de senhas com hash bcrypt.
-- Validação de entradas utilizando Zod.
-- Controle de acesso a rotas privadas.
-- Separação entre informações públicas e privadas.
-- Identificação do autor através da autenticação.
-- Consentimento para registros envolvendo menores de idade.
-- Gerenciamento de credenciais por variáveis de ambiente.
-- Exclusão de arquivos sensíveis do versionamento.
-
-O projeto considera as diretrizes da Lei Geral de Proteção de Dados (LGPD) e as recomendações de segurança do OWASP, com revisões adicionais previstas antes da disponibilização pública.
-
-## Testes e qualidade de software
-
-O projeto utiliza testes automatizados para validar regras de negócio, integração entre componentes e comportamento da API.
-
-São contemplados:
-
-- Testes unitários.
-- Testes de integração HTTP.
-- Validação de schemas.
-- Testes de autenticação.
-- Testes de persistência.
-- Testes de regras de negócio.
-- Verificação de tipagem TypeScript.
-- Testes manuais de responsividade.
-
-### Verificação do backend
-
-```bash
-cd backend
-npx tsc --noEmit
-```
-
-### Verificação do frontend
-
-```bash
-cd frontend
-npm run lint
-npm run build
-```
+Casos reais e fotografias ficam restritos ao proprietário. Senhas usam bcrypt e as rotas privadas exigem JWT. Registros de menores exigem a declaração de autorização do responsável legal. As fotos são recodificadas e persistidas no PostgreSQL. Para apresentação acadêmica, use registros e imagens sintéticos. As medidas adotadas e os limites operacionais estão no [acompanhamento de segurança e LGPD](documento/ACOMPANHAMENTO_SEGURANCA_LGPD.md). O contrato HTTP está em [OpenAPI](backend/openapi.yaml).
 
 ## Desenvolvimento orientado a IA
 

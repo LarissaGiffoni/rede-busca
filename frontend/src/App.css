@@ -1451,10 +1451,6 @@
     flex-basis: calc(100% - 90px);
   }
 
-  .photo-main-choice {
-    margin-left: 75px;
-  }
-
   .questionnaire-footer-note {
     align-items: flex-start;
     font-size: 9px;
@@ -2176,7 +2172,7 @@
   background: var(--color-gold);
 }
 
-.pub-future-status {
+.pub-status-control {
   margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--color-rule);
@@ -2184,49 +2180,15 @@
   background: #131313;
 }
 
-.pub-future-status-head {
+.pub-status-control-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: 8px;
 }
 
-.pub-future-status-head label {
-  color: var(--color-ivory);
-  font-size: 11px;
-  font-weight: 550;
-}
-
-.pub-future-status-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--color-gold);
-  font-size: 9px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.pub-future-status-select {
-  min-height: 38px;
-  padding-block: 6px;
-}
-
-.pub-future-status-hint {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 7px 0 0;
-  color: var(--color-subtle);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
-.pub-future-status-hint svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
+.pub-status-control-row select {
+  min-width: 0;
+  flex: 1 1 170px;
 }
 
 .pub-skeleton-card {

@@ -24,16 +24,6 @@ export function formatLongDateBR(dateValue: string): string {
   }).format(new Date(year, month - 1, day))
 }
 
-export function isSafeHttpUrl(url: string | null | undefined): url is string {
-  if (!url) return false
-  try {
-    const parsed = new URL(url)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
-  } catch {
-    return false
-  }
-}
-
 export function getInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return 'RB'

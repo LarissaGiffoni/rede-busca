@@ -1,4 +1,4 @@
-import { Prisma, type PublicationTransportMode } from '@prisma/client';
+import { Prisma, type PublicationStatus, type PublicationTransportMode } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import {
   DEMO_PUBLICATIONS,
@@ -44,26 +44,18 @@ export const PUBLICATION_PUBLIC_SELECT = {
   clothing: true,
   circumstances: true,
   likelyTransport: true,
+  status: true,
   createdAt: true,
 } as const;
 
-type SelectedPublicationRow = {
-  id: string;
-  personName: string;
-  age: number;
-  height: string | null;
-  physicalCharacteristics: string | null;
-  distinguishingMarks: string | null;
-  lastContactDate: Date;
-  lastContactTime: Date;
-  state: string;
-  city: string;
-  neighborhood: string;
-  clothing: string | null;
-  circumstances: string | null;
-  likelyTransport: PublicationTransportMode | null;
-  createdAt: Date;
-};
+const PUBLICATION_WITH_PHOTOS_SELECT = {
+  ...PUBLICATION_PUBLIC_SELECT,
+  photos: { select: { position: true }, orderBy: { position: 'asc' } },
+} satisfies Prisma.PublicationSelect;
+
+type SelectedPublicationRow = Prisma.PublicationGetPayload<{
+  select: typeof PUBLICATION_WITH_PHOTOS_SELECT;
+}>;
 
 export interface PaginationMeta {
   page: number;
@@ -85,7 +77,6 @@ export interface PublicationListResult {
 
 export class PublicationAuthorMissingError extends Error {}
 export class PublicationNotFoundError extends Error {}
-export class PublicationAccessDeniedError extends Error {}
 export class PublicationAuthenticationRequiredError extends Error {}
 
 function normalizeText(value: string): string {
@@ -118,6 +109,7 @@ function toPublicPublicationDTO(
   row: SelectedPublicationRow,
   options: { isOwner: boolean; visibility: PublicationVisibility },
 ): PublicPublication {
+  const photoUrls = row.photos.map(({ position }) => `/api/publications/${row.id}/photos/${position}`);
   return {
     id: row.id,
     personName: row.personName,
@@ -133,10 +125,11 @@ function toPublicPublicationDTO(
     clothing: row.clothing ?? null,
     circumstances: row.circumstances ?? null,
     likelyTransport: row.likelyTransport ? transportModeToPublic[row.likelyTransport] : null,
-    status: 'OPEN',
+    status: row.status,
     visibility: options.visibility,
     isOwner: options.isOwner,
-    photoUrl: null,
+    photoUrl: photoUrls[0] ?? null,
+    photoUrls,
     createdAt: formatIsoDateTime(row.createdAt),
   };
 }
@@ -157,6 +150,8 @@ function buildPublicationWhere(
   authorId: string,
 ): Prisma.PublicationWhereInput {
   const conditions: Prisma.PublicationWhereInput[] = [{ authorId }];
+
+  if (query.status) conditions.push({ status: query.status });
 
   if (query.state) {
     conditions.push({ state: query.state });
@@ -192,7 +187,10 @@ function extractLocationFacets(publications: ReadonlyArray<PublicPublication>, s
   return { availableStates: states, availableCities: cities };
 }
 
-export async function createPublication(input: CreatePublicationInput & { authorId: string }) {
+export async function createPublication(
+  input: CreatePublicationInput & { authorId: string },
+  photos: Uint8Array<ArrayBuffer>[] = [],
+) {
   const { authorId, privateDetails, lastContactDate, lastContactTime, likelyTransport, ...fields } = input;
   const time = lastContactTime.length === 5 ? `${lastContactTime}:00` : lastContactTime;
 
@@ -200,6 +198,9 @@ export async function createPublication(input: CreatePublicationInput & { author
     return await prisma.publication.create({
       data: {
         ...fields,
+        photos: photos.length ? {
+          create: photos.map((content, position) => ({ content, position })),
+        } : undefined,
         author: { connect: { id: authorId } },
         lastContactDate: new Date(`${lastContactDate}T00:00:00Z`),
         lastContactTime: new Date(`1970-01-01T${time}Z`),
@@ -230,6 +231,7 @@ export async function listPublications(
     const normalizedCity = query.city ? normalizeText(query.city) : '';
 
     const filtered = DEMO_PUBLICATIONS.filter((item) => {
+      if (query.status && item.status !== query.status) return false;
       if (query.state && item.state !== query.state) return false;
       if (normalizedCity && !normalizeText(item.city).includes(normalizedCity)) return false;
       if (normalizedSearch) {
@@ -295,7 +297,7 @@ async function queryOwnerPublications(
   const [rows, total] = await Promise.all([
     prisma.publication.findMany({
       where,
-      select: PUBLICATION_PUBLIC_SELECT,
+      select: PUBLICATION_WITH_PHOTOS_SELECT,
       orderBy: [{ createdAt: direction }, { id: direction }],
       skip: (query.page - 1) * query.limit,
       take: query.limit,
@@ -330,35 +332,58 @@ export async function getPublicationById(
     }
   }
 
+  if (!requesterId) throw new PublicationAuthenticationRequiredError();
+
   const row = await prisma.publication.findUnique({
-    where: { id },
-    select: {
-      ...PUBLICATION_PUBLIC_SELECT,
-      authorId: true,
-    },
+    where: { id, authorId: requesterId },
+    select: PUBLICATION_WITH_PHOTOS_SELECT,
   });
+  if (!row) throw new PublicationNotFoundError();
 
-  if (!row) {
-    throw new PublicationNotFoundError('Publicação não encontrada');
-  }
-
-  if (!requesterId) {
-    throw new PublicationAuthenticationRequiredError(
-      'Autenticação necessária para acessar esta publicação',
-    );
-  }
-
-  if (row.authorId !== requesterId) {
-    throw new PublicationAccessDeniedError(
-      'Você não tem permissão para acessar esta publicação',
-    );
-  }
-
-  const { authorId: _authorId, ...publicFields } = row;
   return {
-    publication: toPublicPublicationDTO(publicFields, {
-      isOwner: true,
-      visibility: 'OWNER_ONLY',
-    }),
+    publication: toPublicPublicationDTO(row, { isOwner: true, visibility: 'OWNER_ONLY' }),
   };
+}
+
+export class PublicationStatusConflictError extends Error {}
+
+const statusTransitions: Record<PublicationStatus, readonly PublicationStatus[]> = {
+  OPEN: ['LOCATED', 'CLOSED'],
+  LOCATED: ['CLOSED'],
+  CLOSED: [],
+};
+
+async function getOwnedPublication(id: string, requesterId: string) {
+  const row = await prisma.publication.findUnique({
+    where: { id, authorId: requesterId },
+    select: { status: true },
+  });
+  if (!row) throw new PublicationNotFoundError();
+  return row;
+}
+
+export async function updatePublicationStatus(id: string, requesterId: string, status: PublicationStatus) {
+  const current = await getOwnedPublication(id, requesterId);
+  if (current.status === status) return { id, status };
+  if (!statusTransitions[current.status].includes(status)) {
+    throw new PublicationStatusConflictError('O status atual não permite essa alteração.');
+  }
+
+  const result = await prisma.publication.updateMany({
+    where: { id, authorId: requesterId, status: current.status },
+    data: { status },
+  });
+  if (result.count === 0) {
+    throw new PublicationStatusConflictError('O status mudou. Atualize a página e tente novamente.');
+  }
+  return { id, status };
+}
+
+export async function getPublicationPhoto(id: string, requesterId: string, position: number) {
+  const photo = await prisma.publicationPhoto.findFirst({
+    where: { publicationId: id, position, publication: { authorId: requesterId } },
+    select: { content: true },
+  });
+  if (!photo) throw new PublicationNotFoundError();
+  return photo.content;
 }

@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import { prisma } from '../../config/prisma';
 import { createAuthToken } from './auth.jwt';
 import type { LoginInput, RegisterInput } from './auth.schema';
@@ -10,6 +11,8 @@ export class DuplicateEmailError extends Error {
     this.name = 'DuplicateEmailError';
   }
 }
+
+const fallbackPasswordHash = bcrypt.hash(randomBytes(32).toString('hex'), 10);
 
 export async function registerUser(input: RegisterInput) {
   const passwordHash = await bcrypt.hash(input.password, 10);
@@ -52,7 +55,8 @@ export async function loginUser(input: LoginInput) {
     },
   });
 
-  if (!user || !(await bcrypt.compare(input.password, user.password))) {
+  const validPassword = await bcrypt.compare(input.password, user?.password ?? await fallbackPasswordHash);
+  if (!user || !validPassword) {
     return null;
   }
 

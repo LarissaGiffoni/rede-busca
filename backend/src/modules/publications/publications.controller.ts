@@ -2,18 +2,23 @@ import type { RequestHandler } from 'express';
 import {
   publicationIdParamsSchema,
   publicationListQuerySchema,
+  publicationPhotoParamsSchema,
+  publicationStatusUpdateSchema,
   validatePublicationCreation,
 } from './publications.schema';
 import {
   createPublication,
   getPublicationById,
+  getPublicationPhoto,
+  updatePublicationStatus,
+  PublicationStatusConflictError,
   listMyPublications,
   listPublications,
-  PublicationAccessDeniedError,
   PublicationAuthenticationRequiredError,
   PublicationAuthorMissingError,
   PublicationNotFoundError,
 } from './publications.service';
+import { InvalidPublicationPhotoError, MAX_PHOTO_BYTES, sanitizePublicationPhoto } from './publications.photos';
 
 function formatValidationDetails(issues: Array<{ path: PropertyKey[]; message: string }>) {
   return issues.map(({ path, message }) => ({
@@ -38,9 +43,26 @@ export const create: RequestHandler = async (req, res) => {
   }
 
   try {
-    const publication = await createPublication(result.data);
+    const files = Array.isArray(req.files) ? req.files : [];
+    if (files.some(file => file.size > MAX_PHOTO_BYTES)) {
+      res.status(413).json({ error: 'Cada fotografia pode ter até 5 MB.' });
+      return;
+    }
+    if (files.length && !result.data.privateDetails?.responsibilityConfirmed) {
+      res.status(400).json({ error: 'Confirme a responsabilidade pelas informações antes de enviar fotografias.' });
+      return;
+    }
+    const photos = [];
+    for (const file of files) {
+      photos.push(await sanitizePublicationPhoto(file));
+    }
+    const publication = await createPublication(result.data, photos);
     res.status(201).json({ publication });
   } catch (error) {
+    if (error instanceof InvalidPublicationPhotoError) {
+      res.status(400).json({ error: error.message, details: [{ field: 'photos', message: error.message }] });
+      return;
+    }
     if (error instanceof PublicationAuthorMissingError) {
       res.status(401).json({ error: 'Token de autenticação inválido ou expirado' });
       return;
@@ -115,11 +137,56 @@ export const getById: RequestHandler = async (req, res) => {
       res.status(401).json({ error: 'Autenticação necessária para acessar esta publicação' });
       return;
     }
-    if (error instanceof PublicationAccessDeniedError) {
-      res.status(403).json({ error: 'Você não tem permissão para acessar esta publicação' });
-      return;
-    }
     console.error('Erro interno ao consultar publicação.');
     res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+};
+
+export const changeStatus: RequestHandler = async (req, res) => {
+  const params = publicationIdParamsSchema.safeParse(req.params);
+  const body = publicationStatusUpdateSchema.safeParse(req.body);
+  if (!params.success || !body.success) {
+    const issues = [...(params.error?.issues ?? []), ...(body.error?.issues ?? [])];
+    res.status(400).json({ error: 'Dados inválidos', details: formatValidationDetails(issues) });
+    return;
+  }
+
+  try {
+    const publication = await updatePublicationStatus(params.data.id, req.user!.id, body.data.status);
+    res.json({ publication });
+  } catch (error) {
+    if (error instanceof PublicationNotFoundError) {
+      res.status(404).json({ error: 'Publicação não encontrada' });
+    } else if (error instanceof PublicationStatusConflictError) {
+      res.status(409).json({ error: error.message });
+    } else {
+      console.error('Erro interno ao alterar status de publicação.');
+      res.status(500).json({ error: 'Erro interno do servidor' });
+    }
+  }
+};
+
+export const getPhoto: RequestHandler = async (req, res) => {
+  const params = publicationPhotoParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: 'Dados inválidos', details: formatValidationDetails(params.error.issues) });
+    return;
+  }
+
+  try {
+    const content = await getPublicationPhoto(params.data.id, req.user!.id, params.data.position);
+    res.set({
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': 'inline; filename="fotografia.webp"',
+      'Content-Type': 'image/webp',
+    }).end(content);
+  } catch (error) {
+    if (error instanceof PublicationNotFoundError) {
+      res.status(404).json({ error: 'Fotografia não encontrada' });
+    } else {
+      console.error('Erro interno ao consultar fotografia.');
+      res.status(500).json({ error: 'Erro interno do servidor' });
+    }
   }
 };

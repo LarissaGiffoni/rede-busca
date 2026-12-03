@@ -152,6 +152,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: 'Camisa azul',
       circumstances: 'Circunstância fictícia autorizada',
       likelyTransport: 'WALKING' as const,
+      status: 'OPEN' as const,
+      photos: [{ position: 0 }],
       createdAt: new Date('2026-11-30T10:00:00.000Z'),
     },
     {
@@ -170,6 +172,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: null,
       circumstances: null,
       likelyTransport: 'VEHICLE' as const,
+      status: 'OPEN' as const,
+      photos: [],
       createdAt: new Date('2026-11-28T10:00:00.000Z'),
     },
     {
@@ -188,6 +192,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: null,
       circumstances: null,
       likelyTransport: null,
+      status: 'OPEN' as const,
+      photos: [],
       createdAt: new Date('2026-12-01T10:00:00.000Z'),
     },
   ];
@@ -208,6 +214,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       const clauses = Array.isArray(where.AND) ? where.AND : [where];
       return clauses.every((clause) => {
         if (typeof clause.authorId === 'string' && row.authorId !== clause.authorId) return false;
+        if (typeof clause.status === 'string' && row.status !== clause.status) return false;
         if (typeof clause.state === 'string' && row.state !== clause.state) return false;
         if (clause.city && typeof clause.city === 'object' && 'contains' in clause.city && clause.city.contains) {
           if (!row.city.toLowerCase().includes(String(clause.city.contains).toLowerCase())) return false;
@@ -252,7 +259,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
     findUnique: async (args: Prisma.PublicationFindUniqueArgs) => {
       assert.ok(args.select, 'select explícito é obrigatório');
       assert.ok(!('privateDetails' in args.select), 'privateDetails não deve ser selecionado');
-      const found = dbRecords.find((item) => item.id === args.where.id);
+      const found = dbRecords.find((item) => item.id === args.where.id && item.authorId === args.where.authorId);
       return found ?? null;
     },
   });
@@ -293,6 +300,9 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   assert.equal(mineABody.pagination.totalPages, 2);
   assert.equal(mineABody.pagination.hasMore, true);
   assertNoSensitiveKeys(mineABody);
+  const photoPath = '/api/publications/10000000-0000-4000-8000-000000000001/photos/0';
+  assert.equal(mineABody.publications[0].photoUrl, photoPath);
+  assert.deepEqual(mineABody.publications[0].photoUrls, [photoPath]);
 
   const mineAPage2 = await get('/mine?page=2&limit=1', tokenA);
   const mineAPage2Body = await mineAPage2.json();
@@ -326,9 +336,11 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   assert.equal(mineBBody.publications.length, 1);
   assert.equal(mineBBody.publications[0].id, '10000000-0000-4000-8000-000000000003');
 
-  // 4. Consulta por ID respeita autorização por proprietário, 401, 403, 404 e 400
+  // 4. Consulta por ID respeita autorização por proprietário, 401, 404 e 400
   assert.equal((await get('/10000000-0000-4000-8000-000000000001')).status, 401);
-  assert.equal((await get('/10000000-0000-4000-8000-000000000001', tokenB)).status, 403);
+  assert.equal((await get('/10000000-0000-4000-8000-000000000001', tokenB)).status, 404);
+
+  assert.equal((await get('/99999999-0000-4000-8000-999999999999')).status, 401);
 
   const ownerDetail = await get('/10000000-0000-4000-8000-000000000001', tokenA);
   assert.equal(ownerDetail.status, 200);
@@ -343,6 +355,12 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   assert.equal((await get('/id-invalido', tokenA)).status, 400);
   assert.equal((await get('?page=0', tokenA)).status, 400);
   assert.equal((await get('?state=SAO', tokenA)).status, 400);
+
+  const openStatus = await get('/mine?status=OPEN&limit=1', tokenA);
+  assert.equal((await openStatus.json()).pagination.total, 2);
+  const filteredStatus = await get('/mine?status=CLOSED', tokenA);
+  assert.equal((await filteredStatus.json()).pagination.total, 0);
+  assert.equal((await get('?status=invalid', tokenA)).status, 400);
 
   // 5. Modo demonstração acadêmica explícito: serve apenas registros fictícios autorizados, separados de dados reais
   process.env.DEMO_FEED_ENABLED = 'true';
@@ -359,6 +377,9 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   );
   assertNoSensitiveKeys(demoFeedBody);
 
+  const demoClosed = await get('?status=CLOSED');
+  assert.equal((await demoClosed.json()).pagination.total, 0);
+
   // Filtro por estado + cidade no modo demo
   const demoSpCampinas = await get('?state=SP&city=Campinas');
   const demoSpCampinasBody = await demoSpCampinas.json();
@@ -374,5 +395,5 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
 
   // Mesmo em modo demo, um link para registro privado real continua bloqueado para não proprietário!
   assert.equal((await get('/10000000-0000-4000-8000-000000000001')).status, 401);
-  assert.equal((await get('/10000000-0000-4000-8000-000000000001', tokenB)).status, 403);
+  assert.equal((await get('/10000000-0000-4000-8000-000000000001', tokenB)).status, 404);
 });

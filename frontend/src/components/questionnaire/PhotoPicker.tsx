@@ -7,7 +7,7 @@ type PhotoPickerProps = {
   photos: InMemoryPhoto[]
   mainPhotoId: string | null
   error: string
-  onAdd: (files: FileList | null) => void
+  onSelectFiles: (files: FileList | null, replaceId?: string) => void
   onRemove: (id: string) => void
   onSelectMain: (id: string) => void
 }
@@ -16,14 +16,23 @@ function PhotoPicker({
   photos,
   mainPhotoId,
   error,
-  onAdd,
+  onSelectFiles,
   onRemove,
   onSelectMain,
 }: PhotoPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
+  const replacementRef = useRef<string | undefined>(undefined)
+
+  const openPicker = (replaceId?: string) => {
+    if (!inputRef.current) return
+    replacementRef.current = replaceId
+    inputRef.current.multiple = !replaceId
+    inputRef.current.click()
+  }
+
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onAdd(event.target.files)
+    onSelectFiles(event.target.files, replacementRef.current)
     event.target.value = ''
   }
 
@@ -31,7 +40,7 @@ function PhotoPicker({
     <div className="photo-picker">
       <FormField
         label="Fotografias recentes"
-        hint="JPEG, PNG ou WebP · até 5 MB por imagem · máximo de 3. Os arquivos ficam somente nesta sessão e não serão enviados."
+        hint="JPEG, PNG ou WebP · até 5 MB por imagem · máximo de 3."
         error={error}
       >
         <input
@@ -48,7 +57,7 @@ function PhotoPicker({
           className="photo-add-button"
           type="button"
           disabled={photos.length >= 3}
-          onClick={() => inputRef.current?.click()}
+          onClick={() => openPicker()}
         >
           <ImagePlus size={18} aria-hidden="true" />
           Selecionar imagens
@@ -76,6 +85,14 @@ function PhotoPicker({
                 <Star size={15} aria-hidden="true" />
                 <span>Principal</span>
               </label>
+              <button
+                className="question-back"
+                type="button"
+                onClick={() => openPicker(photo.id)}
+                aria-label={`Substituir ${photo.file.name}`}
+              >
+                Substituir
+              </button>
               <button
                 className="photo-remove-button"
                 type="button"

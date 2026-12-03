@@ -217,16 +217,20 @@ function MissingPersonFormPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleAddPhotos = (fileList: FileList | null) => {
+  const handleAddPhotos = (fileList: FileList | null, replaceId?: string) => {
     if (!fileList) return
     const selected = Array.from(fileList)
-    const availableSlots = 3 - photos.length
+    const availableSlots = replaceId ? 1 : 3 - photos.length
     const accepted: File[] = []
     let message = ''
 
     for (const file of selected) {
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
         message = 'Formato não aceito. Escolha arquivos JPEG, PNG ou WebP.'
+        continue
+      }
+      if (!file.size) {
+        message = 'O arquivo selecionado está vazio.'
         continue
       }
       if (file.size > 5 * 1024 * 1024) {
@@ -246,7 +250,13 @@ function MissingPersonFormPage() {
       previewUrl: URL.createObjectURL(file),
     }))
 
-    if (newPhotos.length > 0) {
+    if (replaceId && newPhotos[0]) {
+      const replacement = newPhotos[0]
+      const original = photos.find((photo) => photo.id === replaceId)
+      if (original) URL.revokeObjectURL(original.previewUrl)
+      setPhotos((current) => current.map((photo) => photo.id === replaceId ? replacement : photo))
+      setMainPhotoId((current) => current === replaceId ? replacement.id : current)
+    } else if (newPhotos.length > 0) {
       setPhotos((current) => [...current, ...newPhotos])
       setMainPhotoId((current) => current ?? newPhotos[0].id)
     }
@@ -258,6 +268,7 @@ function MissingPersonFormPage() {
     if (photo) URL.revokeObjectURL(photo.previewUrl)
     const remaining = photos.filter((item) => item.id !== id)
     setPhotos(remaining)
+    setPhotoError('')
     if (mainPhotoId === id) setMainPhotoId(remaining[0]?.id ?? null)
   }
 
@@ -284,7 +295,8 @@ function MissingPersonFormPage() {
     setBusy(true)
     setNotice('')
     try {
-      const { id } = await publishQuestionnaire(answers, token)
+      const orderedPhotos = mainPhoto ? [mainPhoto, ...photos.filter((photo) => photo.id !== mainPhoto.id)] : photos
+      const { id } = await publishQuestionnaire(answers, token, orderedPhotos.map((photo) => photo.file))
       navigate(`/publicacoes/${id}`, {
         replace: true,
         state: { created: true, from: 'feed' },
@@ -301,9 +313,19 @@ function MissingPersonFormPage() {
             firstStep = Math.min(firstStep, target)
           }
         }
+        const uploadError = error.details.find((detail) => detail.field === 'photos')
+        if (uploadError) {
+          setPhotoError(uploadError.message)
+          firstStep = Math.min(firstStep, 4)
+        }
         setErrors(fieldErrors)
         setStep(firstStep)
         setNotice(firstStep < step ? 'Revise os campos indicados antes de publicar.' : error.message)
+      } else if (error instanceof ApiError && error.status === 413) {
+        setPhotoError(error.message)
+        setStep(4)
+      } else if (error instanceof ApiError && error.status === 503) {
+        setNotice(error.message)
       } else if (error instanceof ApiError && error.status === 401) {
         setRenewSession(true)
         setNotice('Sua sessão expirou. Entre novamente para continuar com estas respostas.')
@@ -731,14 +753,14 @@ function MissingPersonFormPage() {
         return (
           <>
             <p className="question-intro">
-              As imagens ficam somente na memória desta página. Nenhum arquivo será enviado nesta
-              etapa do desenvolvimento.
+              Ao publicar, as fotografias serão armazenadas e ficarão visíveis apenas para sua conta.
+              Selecione somente imagens que você tem autorização para usar.
             </p>
             <PhotoPicker
               photos={photos}
               mainPhotoId={mainPhotoId}
               error={photoError}
-              onAdd={handleAddPhotos}
+              onSelectFiles={handleAddPhotos}
               onRemove={handleRemovePhoto}
               onSelectMain={setMainPhotoId}
             />
@@ -865,7 +887,7 @@ function MissingPersonFormPage() {
             </ReviewSection>
             <ReviewSection
               title="Fotografias"
-              description={`${photos.length} imagem(ns) selecionada(s), mantidas nesta sessão.`}
+              description={`${photos.length} imagem(ns) selecionada(s) para envio privado.`}
               onEdit={() => goToStep(4)}
             >
               {photos.length > 0 ? (

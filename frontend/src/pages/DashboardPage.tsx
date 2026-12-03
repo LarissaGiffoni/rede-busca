@@ -4,12 +4,14 @@ import { Link } from 'react-router-dom'
 import AppFooter from '../components/layout/AppFooter'
 import AppNavbar from '../components/layout/AppNavbar'
 import PublicationCard from '../components/publications/PublicationCard'
+import PublicationStatusFilter from '../components/publications/PublicationStatusFilter'
 import { useAuth } from '../contexts/AuthContext'
 import { ApiError } from '../services/api'
 import { listPublications } from '../services/publications.service'
 import {
   BRAZILIAN_STATES,
   type PaginationMeta,
+  type PublicationStatus,
   type PublicPublication,
 } from '../types/publication'
 
@@ -24,11 +26,13 @@ function DashboardPage() {
     state: string
     city: string
     sort: 'newest' | 'oldest'
+    status: PublicationStatus | ''
   }>({
     search: '',
     state: '',
     city: '',
     sort: 'newest',
+    status: '',
   })
 
   const [publications, setPublications] = useState<PublicPublication[]>([])
@@ -65,6 +69,7 @@ function DashboardPage() {
             state: appliedFilters.state || undefined,
             city: appliedFilters.city || undefined,
             sort: appliedFilters.sort,
+            status: appliedFilters.status || undefined,
           },
           token,
         )
@@ -109,6 +114,7 @@ function DashboardPage() {
         state: appliedFilters.state || undefined,
         city: appliedFilters.city || undefined,
         sort: appliedFilters.sort,
+        status: appliedFilters.status || undefined,
       },
       token,
     )
@@ -147,7 +153,7 @@ function DashboardPage() {
   if (!user) return null
 
   const hasActiveFilters = Boolean(
-    appliedFilters.search || appliedFilters.state || appliedFilters.city,
+    appliedFilters.search || appliedFilters.state || appliedFilters.city || appliedFilters.status,
   )
 
   const handleFilterSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -169,6 +175,7 @@ function DashboardPage() {
       state: '',
       city: '',
       sort: 'newest',
+      status: '',
     })
   }
 
@@ -309,6 +316,14 @@ function DashboardPage() {
               </div>
             </div>
 
+            <PublicationStatusFilter
+              id="feed-status-select"
+              value={appliedFilters.status}
+              onChange={(status) => {
+                setLoading(true)
+                setAppliedFilters((current) => ({ ...current, status }))
+              }}
+            />
             <div className="feed-filter-actions">
               <button className="question-continue feed-apply-button" type="submit">
                 Filtrar

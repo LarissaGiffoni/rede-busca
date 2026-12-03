@@ -147,7 +147,7 @@ function getProviderConfig(): GeolocationProviderConfig {
     for (const endpoint of [nominatimBaseUrl, overpassUrl, ...(overpassFallbackUrl ? [overpassFallbackUrl] : [])]) {
       const url = new URL(endpoint);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-        throw new Error('Invalid provider endpoint');
+        throw new Error('URL do provedor inválida');
       }
     }
   } catch {

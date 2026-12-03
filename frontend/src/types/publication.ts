@@ -22,6 +22,7 @@ export interface PublicPublication {
   visibility: PublicationVisibility
   isOwner: boolean
   photoUrl: string | null
+  photoUrls?: string[]
   createdAt: string
 }
 
@@ -54,11 +55,12 @@ export interface PublicationListFilters {
   state?: string
   city?: string
   sort?: 'newest' | 'oldest'
+  status?: PublicationStatus
 }
 
 export const PUBLICATION_STATUS_LABELS: Record<PublicationStatus, string> = {
   OPEN: 'Em aberto',
-  LOCATED: 'Localizado(a)',
+  LOCATED: 'Localizado',
   CLOSED: 'Encerrado',
 }
 
@@ -74,3 +76,7 @@ export const BRAZILIAN_STATES = [
   'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC',
   'SP', 'SE', 'TO',
 ] as const
+
+export function isPublicationPhotoPath(path: string | null): path is string {
+  return path !== null && /^\/api\/publications\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/photos\/[0-2]$/i.test(path)
+}

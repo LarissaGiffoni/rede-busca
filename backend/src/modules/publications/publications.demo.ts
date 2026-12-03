@@ -1,4 +1,4 @@
-export type PublicationStatus = 'OPEN' | 'LOCATED' | 'CLOSED';
+import type { PublicationStatus } from '@prisma/client';
 export type PublicationVisibility = 'OWNER_ONLY' | 'PUBLIC_DEMO';
 export type PublicTransportMode = 'walking' | 'vehicle' | 'public-transport' | 'unknown';
 
@@ -21,6 +21,7 @@ export interface PublicPublication {
   visibility: PublicationVisibility;
   isOwner: boolean;
   photoUrl: string | null;
+  photoUrls: string[];
   createdAt: string;
 }
 
@@ -48,6 +49,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-28T21:15:00.000Z',
   },
   {
@@ -69,6 +71,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-27T14:30:00.000Z',
   },
   {
@@ -90,6 +93,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-26T18:45:00.000Z',
   },
   {
@@ -111,6 +115,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-25T22:10:00.000Z',
   },
   {
@@ -132,6 +137,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-24T17:20:00.000Z',
   },
   {
@@ -153,6 +159,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-23T15:05:00.000Z',
   },
   {
@@ -174,6 +181,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-22T20:00:00.000Z',
   },
   {
@@ -195,6 +203,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-21T23:40:00.000Z',
   },
   {
@@ -216,6 +225,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-20T12:15:00.000Z',
   },
   {
@@ -237,6 +247,7 @@ export const DEMO_PUBLICATIONS: ReadonlyArray<PublicPublication> = [
     visibility: 'PUBLIC_DEMO',
     isOwner: false,
     photoUrl: null,
+    photoUrls: [],
     createdAt: '2026-11-19T18:00:00.000Z',
   },
 ];
