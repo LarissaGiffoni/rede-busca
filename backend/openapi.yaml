@@ -139,10 +139,10 @@ paths:
       description: >-
         Lista publicações com suporte a paginação, pesquisa por nome, cidade e estado,
         filtro por status e ordenação por data (`newest` padrão ou `oldest`).
-        Por padrão, registros não aprovados para divulgação ficam restritos ao proprietário
-        autenticado. Quando `DEMO_FEED_ENABLED=true`, o feed compartilhado exibe exclusivamente
-        registros fictícios autorizados para demonstração acadêmica, sem misturar dados reais
-        e sem expor informações privadas ou raio hipotético.
+        O feed anônimo reúne somente casos de adultos com divulgação aprovada.
+        A projeção pública inclui nome, idade, município, UF, data do último contato,
+        status e fotos autorizadas. Use demo=true para consultar os exemplos acadêmicos
+        quando DEMO_FEED_ENABLED estiver ativo.
       security:
         - {}
         - bearerAuth: []
@@ -154,6 +154,12 @@ paths:
         - $ref: '#/components/parameters/CityParam'
         - $ref: '#/components/parameters/SortParam'
         - $ref: '#/components/parameters/PublicationStatusParam'
+        - name: demo
+          in: query
+          description: Solicita apenas exemplos fictícios.
+          schema:
+            type: string
+            enum: ['true']
       responses:
         '200':
           description: Listagem paginada de publicações autorizadas
@@ -165,6 +171,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
         '429':
           $ref: '#/components/responses/RateLimitError'
         '500':
@@ -272,9 +280,9 @@ paths:
         - Publications
       summary: Consulta os detalhes públicos autorizados de uma publicação
       description: >-
-        Exemplos fictícios podem ser consultados anonimamente quando o modo demo está ativo.
-        Para os demais identificadores, a API exige JWT e retorna 404 quando o registro
-        é inexistente ou pertence a outra conta.
+        O proprietário autenticado recebe a visão da própria conta. Visitantes e outras
+        contas recebem apenas a versão pública de casos aprovados. Exemplos fictícios
+        podem ser consultados anonimamente quando o modo demo está ativo.
       security:
         - {}
         - bearerAuth: []
@@ -362,11 +370,14 @@ paths:
   /api/publications/{id}/photos/{position}:
     get:
       tags: [Publications]
-      summary: Obtém uma fotografia privada de publicação própria
+      summary: Obtém uma fotografia autorizada
       description: >-
         Retorna uma imagem WebP recodificada sem EXIF, XMP ou ICC. A ausência de
-        permissão e a ausência da imagem retornam a mesma resposta 404.
+        permissão e a ausência da imagem retornam a mesma resposta 404. A imagem é
+        acessível ao proprietário, ao revisor autorizado durante a revisão quando
+        incluída na solicitação, ou anonimamente após aprovação explícita das fotos.
       security:
+        - {}
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/PublicationIdParam'
@@ -379,7 +390,7 @@ paths:
             enum: [0, 1, 2]
       responses:
         '200':
-          description: Fotografia privada
+          description: Fotografia autorizada
           headers:
             Cache-Control:
               schema:
@@ -400,6 +411,122 @@ paths:
           $ref: '#/components/responses/RateLimitError'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/publications/review-queue:
+    get:
+      tags: [Publications]
+      summary: Lista solicitações pendentes para revisores autorizados
+      description: A fila exige conta de revisão ativa e mostra somente os dados propostos para divulgação, excluindo solicitações do próprio revisor.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+        - $ref: '#/components/parameters/SortParam'
+      responses:
+        '200':
+          description: Fila de revisão paginada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationListResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/{id}/visibility:
+    patch:
+      tags: [Publications]
+      summary: Solicita divulgação ou revoga a visibilidade de uma publicação própria
+      description: >-
+        Exige declaração de autorização e responsabilidade registrada. Somente casos
+        de adultos podem ser enviados para revisão. Revogar cancela a solicitação
+        ou retira o caso e as fotos do acesso público imediatamente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [action, consent, publishPhotos]
+                  properties:
+                    action: { type: string, enum: [request] }
+                    consent: { type: boolean, enum: [true] }
+                    publishPhotos: { type: boolean }
+                - type: object
+                  additionalProperties: false
+                  required: [action]
+                  properties:
+                    action: { type: string, enum: [revoke] }
+      responses:
+        '200':
+          $ref: '#/components/responses/ModerationSuccess'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ModerationConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/publications/{id}/review:
+    patch:
+      tags: [Publications]
+      summary: Aprova ou recusa uma solicitação de divulgação
+      description: Exige conta de revisão ativa e autorizada, diferente do proprietário, identificador da solicitação atual e confirmação da autorização ao aprovar.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PublicationIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [decision, requestId, authorizationVerified]
+                  properties:
+                    decision: { type: string, enum: [approve] }
+                    requestId: { type: string, format: uuid }
+                    authorizationVerified: { type: boolean, enum: [true] }
+                - type: object
+                  additionalProperties: false
+                  required: [decision, requestId]
+                  properties:
+                    decision: { type: string, enum: [reject] }
+                    requestId: { type: string, format: uuid }
+      responses:
+        '200':
+          $ref: '#/components/responses/ModerationSuccess'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ModerationConflict'
+        '429':
+          $ref: '#/components/responses/RateLimitError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /api/search-radius/calculate:
     post:
       tags:
@@ -407,11 +534,12 @@ paths:
       summary: Calcula o raio hipotético demonstrativo de deslocamento
       description: >-
         Simulação acadêmica determinística baseada na fórmula
-        `raio = velocidade × tempo decorrido em horas`. Requer autenticação JWT,
+        `raio = velocidade × tempo decorrido em horas`. A consulta pode ser anônima e
         utiliza velocidades exclusivamente ilustrativas (a pé = 4 km/h, veículo = 40 km/h,
         transporte público = 25 km/h), rejeita datas futuras ou inválidas e marca a
         estimativa como indisponível para deslocamento desconhecido ou intervalos superiores a 24 horas.
       security:
+        - {}
         - bearerAuth: []
       requestBody:
         required: true
@@ -510,12 +638,13 @@ paths:
         - Geolocation
       summary: Pesquisa ou confirma uma localidade municipal genérica
       description: >-
-        Exige JWT. Envia ao Nominatim somente cidade e UF brasileiras fornecidas no corpo,
+        Pode ser consultado anonimamente. Envia ao Nominatim somente cidade e UF brasileiras fornecidas no corpo,
         nunca nome de pessoa, endereço residencial, dados da ocorrência ou coordenadas.
         A primeira chamada retorna candidatos sem endereço completo; a segunda confirma
         um candidateId ainda válido e retorna ponto municipal aproximado. As chamadas
         respeitam cache e intervalo mínimo de um segundo por processo.
       security:
+        - {}
         - bearerAuth: []
       requestBody:
         required: true
@@ -580,8 +709,8 @@ paths:
         - Geolocation
       summary: Lista serviços públicos próximos a uma localidade confirmada
       description: >-
-        Exige JWT e locationId emitido pelo endpoint de geocodificação.
-        Consulta Overpass em raio independente limitado a 10 km, sem aceitar coordenadas
+        Exige locationId emitido pelo endpoint de geocodificação.
+        Consulta Overpass via GET HTTPS para hospitais, unidades de saúde e delegacias em raio independente limitado a 10 km, sem aceitar coordenadas
         arbitrárias. Retorna até 40 estabelecimentos ordenados por distância Haversine;
         os resultados são referências públicas e não indicam a presença de qualquer pessoa.
         Consulta nós com coordenadas e vias/relações com centro, aplicando o limite após
@@ -592,6 +721,7 @@ paths:
         indisponibilidade retorna 503 e resposta inválida retorna 502. Erros de execução
         Overpass em HTTP 200 não são tratados como resultados vazios nem armazenados em cache.
       security:
+        - {}
         - bearerAuth: []
       requestBody:
         required: true
@@ -648,6 +778,21 @@ components:
       scheme: bearer
       bearerFormat: JWT
   responses:
+    ModerationSuccess:
+      description: Operação confirmada
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: { type: string }
+    ModerationConflict:
+      description: Estado atual ou autorização incompatível com a operação
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     RateLimitError:
       description: Limite de requisições atingido ou fila temporariamente ocupada.
       headers:
@@ -1061,6 +1206,8 @@ components:
       enum:
         - OWNER_ONLY
         - PUBLIC_DEMO
+        - PUBLIC_APPROVED
+        - IN_REVIEW
       example: OWNER_ONLY
     PublicPublication:
       type: object
@@ -1142,10 +1289,18 @@ components:
         isOwner:
           type: boolean
           example: false
+        moderation:
+          type: string
+          enum: [PRIVATE, PENDING, PUBLIC]
+          description: Estado da divulgação, presente somente na visão do proprietário.
+        reviewRequestId:
+          type: string
+          format: uuid
+          description: Identificador da solicitação, presente somente na fila do revisor.
         photoUrl:
           type: string
           nullable: true
-          description: Caminho relativo da fotografia principal. A leitura exige o JWT do proprietário.
+          description: Caminho relativo da fotografia principal. A política de acesso depende da aprovação das fotografias.
           example: null
         photoUrls:
           type: array
@@ -1207,7 +1362,12 @@ components:
               enum:
                 - demo
                 - owner-only
-                - restricted
+                - public
+                - review
+            demoAvailable:
+              type: boolean
+            canReview:
+              type: boolean
             availableStates:
               type: array
               items:

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, type PublicationStatus, type PublicationTransportMode } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import {
@@ -50,8 +51,39 @@ export const PUBLICATION_PUBLIC_SELECT = {
 
 const PUBLICATION_WITH_PHOTOS_SELECT = {
   ...PUBLICATION_PUBLIC_SELECT,
+  visibility: true,
+  publishPhotos: true,
   photos: { select: { position: true }, orderBy: { position: 'asc' } },
 } satisfies Prisma.PublicationSelect;
+
+const APPROVED_SELECT = {
+  id: true, personName: true, age: true, lastContactDate: true, state: true, city: true,
+  status: true, createdAt: true, publishPhotos: true,
+  photos: PUBLICATION_WITH_PHOTOS_SELECT.photos,
+} satisfies Prisma.PublicationSelect;
+
+const approvedWhere = { visibility: 'PUBLIC', age: { gte: 18 } } satisfies Prisma.PublicationWhereInput;
+const pendingWhere = { visibility: 'PENDING', age: { gte: 18 } } satisfies Prisma.PublicationWhereInput;
+
+async function isReviewer(id?: string): Promise<boolean> {
+  const configuredIds = process.env.PUBLICATION_REVIEWER_IDS?.split(',').map(value => value.trim());
+  if (!id || !configuredIds?.includes(id)) return false;
+  const account = await prisma.user.findUnique({ where: { id }, select: { id: true } });
+  return account !== null;
+}
+
+function toApprovedDTO(row: Prisma.PublicationGetPayload<{ select: typeof APPROVED_SELECT }>,
+  visibility: 'PUBLIC_APPROVED' | 'IN_REVIEW' = 'PUBLIC_APPROVED'): PublicPublication {
+  const photoUrls = row.publishPhotos ? row.photos.map(({ position }) =>
+    `/api/publications/${row.id}/photos/${position}`) : [];
+  return {
+    id: row.id, personName: row.personName, age: row.age, lastContactDate: formatDateOnly(row.lastContactDate),
+    lastContactTime: '', state: row.state.trim(), city: row.city, status: row.status,
+    createdAt: formatIsoDateTime(row.createdAt), visibility, isOwner: false,
+    height: null, physicalCharacteristics: null, distinguishingMarks: null, neighborhood: '',
+    clothing: null, circumstances: null, likelyTransport: null, photoUrl: photoUrls[0] ?? null, photoUrls,
+  };
+}
 
 type SelectedPublicationRow = Prisma.PublicationGetPayload<{
   select: typeof PUBLICATION_WITH_PHOTOS_SELECT;
@@ -69,7 +101,9 @@ export interface PublicationListResult {
   publications: PublicPublication[];
   pagination: PaginationMeta;
   meta: {
-    mode: 'demo' | 'owner-only' | 'restricted';
+    mode: 'demo' | 'owner-only' | 'public' | 'review';
+    demoAvailable?: boolean;
+    canReview?: boolean;
     availableStates: string[];
     availableCities: string[];
   };
@@ -130,6 +164,7 @@ function toPublicPublicationDTO(
     isOwner: options.isOwner,
     photoUrl: photoUrls[0] ?? null,
     photoUrls,
+    moderation: row.visibility,
     createdAt: formatIsoDateTime(row.createdAt),
   };
 }
@@ -147,9 +182,9 @@ function buildPagination(page: number, limit: number, total: number): Pagination
 
 function buildPublicationWhere(
   query: PublicationListQuery,
-  authorId: string,
+  scope: Prisma.PublicationWhereInput,
 ): Prisma.PublicationWhereInput {
-  const conditions: Prisma.PublicationWhereInput[] = [{ authorId }];
+  const conditions: Prisma.PublicationWhereInput[] = [scope];
 
   if (query.status) conditions.push({ status: query.status });
 
@@ -224,9 +259,9 @@ export async function createPublication(
 
 export async function listPublications(
   query: PublicationListQuery,
-  requesterId?: string,
 ): Promise<PublicationListResult> {
-  if (isDemoFeedEnabled()) {
+  if (query.demo && !isDemoFeedEnabled()) throw new PublicationNotFoundError();
+  if (query.demo) {
     const normalizedSearch = query.search ? normalizeText(query.search) : '';
     const normalizedCity = query.city ? normalizeText(query.city) : '';
 
@@ -258,26 +293,32 @@ export async function listPublications(
       pagination: buildPagination(query.page, query.limit, total),
       meta: {
         mode: 'demo',
+        demoAvailable: true,
         availableStates,
         availableCities,
       },
     };
   }
 
-  // Sem modo demo explícito, registros não aprovados permanecem restritos ao proprietário autenticado.
-  if (!requesterId) {
-    return {
-      publications: [],
-      pagination: buildPagination(query.page, query.limit, 0),
-      meta: {
-        mode: 'restricted',
-        availableStates: [],
-        availableCities: [],
-      },
-    };
-  }
+  const where = buildPublicationWhere(query, approvedWhere);
+  const [rows, total] = await Promise.all([
+    prisma.publication.findMany({ where, select: APPROVED_SELECT, ...listWindow(query) }),
+    prisma.publication.count({ where }),
+  ]);
+  const publications = rows.map(row => toApprovedDTO(row));
+  return {
+    publications, pagination: buildPagination(query.page, query.limit, total),
+    meta: { mode: 'public', demoAvailable: isDemoFeedEnabled(), ...extractLocationFacets(publications, query.state) },
+  };
+}
 
-  return queryOwnerPublications(query, requesterId);
+function listWindow(query: PublicationListQuery) {
+  const direction = query.sort === 'oldest' ? 'asc' : 'desc';
+  return {
+    orderBy: [{ createdAt: direction }, { id: direction }] as Prisma.PublicationOrderByWithRelationInput[],
+    skip: (query.page - 1) * query.limit,
+    take: query.limit,
+  };
 }
 
 export async function listMyPublications(
@@ -291,7 +332,7 @@ async function queryOwnerPublications(
   query: PublicationListQuery,
   authorId: string,
 ): Promise<PublicationListResult> {
-  const where = buildPublicationWhere(query, authorId);
+  const where = buildPublicationWhere(query, { authorId });
   const direction = query.sort === 'oldest' ? 'asc' : 'desc';
 
   const [rows, total] = await Promise.all([
@@ -315,6 +356,7 @@ async function queryOwnerPublications(
     pagination: buildPagination(query.page, query.limit, total),
     meta: {
       mode: 'owner-only',
+      canReview: await isReviewer(authorId),
       availableStates,
       availableCities,
     },
@@ -332,17 +374,72 @@ export async function getPublicationById(
     }
   }
 
+  if (requesterId) {
+    const owned = await prisma.publication.findUnique({
+      where: { id, authorId: requesterId }, select: PUBLICATION_WITH_PHOTOS_SELECT,
+    });
+    if (owned) return { publication: toPublicPublicationDTO(owned, { isOwner: true, visibility: 'OWNER_ONLY' }) };
+  }
+
+  const approved = await prisma.publication.findUnique({ where: { id, ...approvedWhere }, select: APPROVED_SELECT });
+  if (approved) return { publication: toApprovedDTO(approved) };
   if (!requesterId) throw new PublicationAuthenticationRequiredError();
+  throw new PublicationNotFoundError();
+}
 
-  const row = await prisma.publication.findUnique({
-    where: { id, authorId: requesterId },
-    select: PUBLICATION_WITH_PHOTOS_SELECT,
-  });
-  if (!row) throw new PublicationNotFoundError();
-
+export async function listReviewQueue(query: PublicationListQuery, reviewerId: string): Promise<PublicationListResult> {
+  if (!(await isReviewer(reviewerId))) throw new PublicationNotFoundError();
+  const where = { ...pendingWhere, authorId: { not: reviewerId } };
+  const [rows, total] = await Promise.all([
+    prisma.publication.findMany({ where, select: { ...APPROVED_SELECT, reviewRequestId: true }, ...listWindow(query) }),
+    prisma.publication.count({ where }),
+  ]);
   return {
-    publication: toPublicPublicationDTO(row, { isOwner: true, visibility: 'OWNER_ONLY' }),
+    publications: rows.map(row => ({ ...toApprovedDTO(row, 'IN_REVIEW'), reviewRequestId: row.reviewRequestId ?? undefined })),
+    pagination: buildPagination(query.page, query.limit, total),
+    meta: { mode: 'review', availableStates: [], availableCities: [] },
   };
+}
+
+export async function changePublicationVisibility(id: string, ownerId: string, action: 'request' | 'revoke', photos = false) {
+  const owned = await prisma.publication.findUnique({
+    where: { id, authorId: ownerId }, select: { age: true, visibility: true },
+  });
+  if (!owned) throw new PublicationNotFoundError();
+  if (action === 'request' && (owned.age < 18 || owned.visibility !== 'PRIVATE')) {
+    throw new PublicationStatusConflictError('A solicitação exige um registro privado de pessoa adulta.');
+  }
+  const requesting = action === 'request';
+  const result = await prisma.publication.updateMany({
+    where: {
+      id, authorId: ownerId,
+      ...(requesting ? { visibility: 'PRIVATE', age: { gte: 18 }, privateDetails: { responsibilityConfirmed: true } } : {}),
+    },
+    data: {
+      visibility: requesting ? 'PENDING' : 'PRIVATE',
+      requestedAt: requesting ? new Date() : null,
+      reviewRequestId: requesting ? randomUUID() : null,
+      publishPhotos: requesting && photos,
+      reviewedBy: null,
+      reviewedAt: null,
+    },
+  });
+  if (!result.count) throw new PublicationStatusConflictError('Confirme a responsabilidade no registro e confira sua visibilidade atual.');
+}
+
+export async function reviewPublication(id: string, reviewerId: string, requestId: string, approve: boolean) {
+  if (!(await isReviewer(reviewerId))) throw new PublicationNotFoundError();
+  const result = await prisma.publication.updateMany({
+    where: { id, ...pendingWhere, reviewRequestId: requestId, authorId: { not: reviewerId } },
+    data: {
+      visibility: approve ? 'PUBLIC' : 'PRIVATE',
+      reviewRequestId: null,
+      reviewedBy: reviewerId,
+      reviewedAt: new Date(),
+      ...(approve ? {} : { publishPhotos: false }),
+    },
+  });
+  if (!result.count) throw new PublicationStatusConflictError('Esta solicitação não está mais disponível para decisão.');
 }
 
 export class PublicationStatusConflictError extends Error {}
@@ -379,9 +476,17 @@ export async function updatePublicationStatus(id: string, requesterId: string, s
   return { id, status };
 }
 
-export async function getPublicationPhoto(id: string, requesterId: string, position: number) {
+export async function getPublicationPhoto(id: string, requesterId: string | undefined, position: number) {
+  const canReview = await isReviewer(requesterId);
   const photo = await prisma.publicationPhoto.findFirst({
-    where: { publicationId: id, position, publication: { authorId: requesterId } },
+    where: {
+      publicationId: id, position,
+      publication: { OR: [
+        ...(requesterId ? [{ authorId: requesterId }] : []),
+        { ...approvedWhere, publishPhotos: true },
+        ...(canReview ? [{ ...pendingWhere, publishPhotos: true }] : []),
+      ] },
+    },
     select: { content: true },
   });
   if (!photo) throw new PublicationNotFoundError();

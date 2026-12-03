@@ -1,6 +1,8 @@
 import type { RequestHandler } from 'express';
 import {
   publicationIdParamsSchema,
+  publicationVisibilitySchema,
+  publicationReviewSchema,
   publicationListQuerySchema,
   publicationPhotoParamsSchema,
   publicationStatusUpdateSchema,
@@ -8,6 +10,9 @@ import {
 } from './publications.schema';
 import {
   createPublication,
+  changePublicationVisibility,
+  reviewPublication,
+  listReviewQueue,
   getPublicationById,
   getPublicationPhoto,
   updatePublicationStatus,
@@ -83,9 +88,13 @@ export const list: RequestHandler = async (req, res) => {
   }
 
   try {
-    const payload = await listPublications(result.data, req.user?.id);
+    const payload = await listPublications(result.data);
     res.status(200).json(payload);
-  } catch {
+  } catch (error) {
+    if (error instanceof PublicationNotFoundError) {
+      res.status(404).json({ error: 'Demonstração indisponível' });
+      return;
+    }
     console.error('Erro interno ao listar publicações.');
     res.status(500).json({ error: 'Erro interno do servidor' });
   }
@@ -174,7 +183,7 @@ export const getPhoto: RequestHandler = async (req, res) => {
   }
 
   try {
-    const content = await getPublicationPhoto(params.data.id, req.user!.id, params.data.position);
+    const content = await getPublicationPhoto(params.data.id, req.user?.id, params.data.position);
     res.set({
       'Cross-Origin-Resource-Policy': 'same-origin',
       'X-Content-Type-Options': 'nosniff',
@@ -188,5 +197,64 @@ export const getPhoto: RequestHandler = async (req, res) => {
       console.error('Erro interno ao consultar fotografia.');
       res.status(500).json({ error: 'Erro interno do servidor' });
     }
+  }
+};
+
+function moderationError(error: unknown, res: Parameters<RequestHandler>[1]) {
+  if (error instanceof PublicationNotFoundError) {
+    res.status(404).json({ error: 'Recurso não encontrado' });
+  } else if (error instanceof PublicationStatusConflictError) {
+    res.status(409).json({ error: error.message });
+  } else {
+    console.error('Erro interno ao processar revisão de publicação.');
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+}
+
+export const updateVisibility: RequestHandler = async (req, res) => {
+  const params = publicationIdParamsSchema.safeParse(req.params);
+  const body = publicationVisibilitySchema.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: 'Dados inválidos', details: formatValidationDetails([
+      ...(params.error?.issues ?? []), ...(body.error?.issues ?? []),
+    ]) });
+    return;
+  }
+  try {
+    await changePublicationVisibility(params.data.id, req.user!.id, body.data.action,
+      body.data.action === 'request' && body.data.publishPhotos);
+    res.json({ message: body.data.action === 'request' ? 'Solicitação enviada para revisão' : 'Visibilidade pública revogada' });
+  } catch (error) {
+    moderationError(error, res);
+  }
+};
+
+export const review: RequestHandler = async (req, res) => {
+  const params = publicationIdParamsSchema.safeParse(req.params);
+  const body = publicationReviewSchema.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: 'Dados inválidos', details: formatValidationDetails([
+      ...(params.error?.issues ?? []), ...(body.error?.issues ?? []),
+    ]) });
+    return;
+  }
+  try {
+    await reviewPublication(params.data.id, req.user!.id, body.data.requestId, body.data.decision === 'approve');
+    res.json({ message: 'Decisão registrada' });
+  } catch (error) {
+    moderationError(error, res);
+  }
+};
+
+export const reviewQueue: RequestHandler = async (req, res) => {
+  const query = publicationListQuerySchema.pick({ page: true, limit: true, sort: true }).safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ error: 'Dados inválidos', details: formatValidationDetails(query.error.issues) });
+    return;
+  }
+  try {
+    res.json(await listReviewQueue(query.data, req.user!.id));
+  } catch (error) {
+    moderationError(error, res);
   }
 };

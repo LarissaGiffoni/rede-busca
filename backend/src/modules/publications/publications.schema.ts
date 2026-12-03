@@ -112,6 +112,7 @@ export const publicationListQuerySchema = z.strictObject({
     emptyToUndefined,
     z.string('Informe uma cidade válida').trim().max(100, 'A cidade deve ter no máximo 100 caracteres').optional(),
   ),
+  demo: z.enum(['true']).optional(),
   status: z.preprocess(emptyToUndefined, publicationStatus.optional()),
   sort: z.preprocess(
     emptyToUndefined,
@@ -124,3 +125,12 @@ export type PublicationListQuery = z.infer<typeof publicationListQuerySchema>;
 export const publicationIdParamsSchema = z.strictObject({
   id: z.string('Identificador inválido').trim().uuid('Identificador de publicação inválido'),
 });
+
+export const publicationVisibilitySchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('request'), consent: z.literal(true), publishPhotos: z.boolean() }),
+  z.strictObject({ action: z.literal('revoke') }),
+]);
+export const publicationReviewSchema = z.discriminatedUnion('decision', [
+  z.strictObject({ requestId: z.uuid(), decision: z.literal('approve'), authorizationVerified: z.literal(true) }),
+  z.strictObject({ requestId: z.uuid(), decision: z.literal('reject') }),
+]);

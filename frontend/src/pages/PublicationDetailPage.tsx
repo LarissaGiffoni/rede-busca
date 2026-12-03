@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import AppFooter from '../components/layout/AppFooter'
 import AppNavbar from '../components/layout/AppNavbar'
 import PublicationLocationOverview from '../components/publications/PublicationLocationOverview'
+import PublicationVisibilityControl from '../components/publications/PublicationVisibilityControl'
 import PublicationStatusControl from '../components/publications/PublicationStatusControl'
 import PublicationPhoto from '../components/publications/PublicationPhoto'
 import { PublicationStatusBadge } from '../components/publications/PublicationStatusBadge'
@@ -37,9 +38,11 @@ function PublicationDetailPage() {
     token: string | null
   } | null>(null)
   const publication = loadedPublication && loadedPublication.data.id === id &&
-    (loadedPublication.data.visibility === 'PUBLIC_DEMO' || (token && loadedPublication.token === token))
+    (loadedPublication.data.visibility === 'PUBLIC_APPROVED' || loadedPublication.data.visibility === 'PUBLIC_DEMO' ||
+      (loadedPublication.data.visibility === 'OWNER_ONLY' && token && loadedPublication.token === token))
     ? loadedPublication.data
     : null
+  const canShare = publication?.visibility === 'PUBLIC_DEMO' || publication?.visibility === 'PUBLIC_APPROVED' || publication?.moderation === 'PUBLIC'
   const [loading, setLoading] = useState(true)
   const [errorStatus, setErrorStatus] = useState<number | null>(null)
   const [errorMessage, setErrorMessage] = useState('')
@@ -121,7 +124,7 @@ function PublicationDetailPage() {
     const copied = await copyCurrentUrl()
     setFeedback(
       copied
-        ? publication?.visibility === 'OWNER_ONLY'
+        ? !canShare
           ? 'Link copiado. Este registro permanece restrito ao proprietário autenticado.'
           : 'Link copiado para a área de transferência.'
         : 'Não foi possível copiar automaticamente. Copie o endereço pela barra do navegador.',
@@ -129,7 +132,7 @@ function PublicationDetailPage() {
   }
 
   const handleShare = async () => {
-    if (publication?.visibility !== 'PUBLIC_DEMO') return
+    if (!publication || !canShare) return
     const shareUrl = window.location.href
     if (typeof navigator.share === 'function') {
       try {
@@ -148,7 +151,7 @@ function PublicationDetailPage() {
   }
 
   const backTarget =
-    locationState?.from === 'mine' ? '/minhas-publicacoes' : user ? '/dashboard' : '/login'
+    locationState?.from === 'mine' && user ? '/minhas-publicacoes' : '/dashboard'
   const backLabel =
     locationState?.from === 'mine'
       ? 'Voltar para minhas publicações'
@@ -252,14 +255,14 @@ function PublicationDetailPage() {
               <div className="detail-hero-info">
                 <div className="detail-badges-row">
                   <PublicationStatusBadge status={publication.status} />
-                  {publication.visibility === 'OWNER_ONLY' ? (
+                  {publication.visibility === 'OWNER_ONLY' && publication.moderation !== 'PUBLIC' ? (
                     <span className="pub-visibility-tag">
                       <LockKeyhole size={12} aria-hidden="true" />
                       Visível apenas para o proprietário
                     </span>
                   ) : (
                     <span className="pub-visibility-tag is-demo">
-                      Registro demonstrativo fictício
+                      {publication.visibility === 'PUBLIC_DEMO' ? 'Registro demonstrativo fictício' : 'Divulgação aprovada'}
                     </span>
                   )}
                 </div>
@@ -281,8 +284,11 @@ function PublicationDetailPage() {
                     }}
                   />
                 )}
+                {publication.isOwner && token && (
+                  <PublicationVisibilityControl key={`visibility-${publication.id}`} publication={publication} token={token} onUpdated={loadPublication} />
+                )}
                 <div className="detail-share-actions">
-                  {publication.visibility === 'PUBLIC_DEMO' && (
+                  {canShare && (
                     <button
                       className="question-continue"
                       type="button"
@@ -318,43 +324,47 @@ function PublicationDetailPage() {
             )}
 
 
-            <section className="detail-section" aria-labelledby="physical-characteristics-heading">
-              <div className="detail-section-header">
-                <p className="question-step-kicker">Descrição autorizada</p>
-                <h2 id="physical-characteristics-heading">Características físicas</h2>
-              </div>
+            {publication.visibility !== 'PUBLIC_APPROVED' && (
+              <section className="detail-section" aria-labelledby="physical-characteristics-heading">
+                <div className="detail-section-header">
+                  <p className="question-step-kicker">Descrição autorizada</p>
+                  <h2 id="physical-characteristics-heading">Características físicas</h2>
+                </div>
 
-              <dl className="detail-facts-grid">
-                <div className="detail-fact">
-                  <dt>Altura aproximada</dt>
-                  <dd>{publication.height ?? 'Não informada'}</dd>
-                </div>
-                <div className="detail-fact">
-                  <dt>Vestimenta no último contato</dt>
-                  <dd>{publication.clothing ?? 'Não informada'}</dd>
-                </div>
-                <div className="detail-fact detail-fact-wide">
-                  <dt>Características físicas</dt>
-                  <dd>{publication.physicalCharacteristics ?? 'Não informadas'}</dd>
-                </div>
-                <div className="detail-fact detail-fact-wide">
-                  <dt>Sinais particulares</dt>
-                  <dd>{publication.distinguishingMarks ?? 'Não informados'}</dd>
-                </div>
-              </dl>
-            </section>
+                <dl className="detail-facts-grid">
+                  <div className="detail-fact">
+                    <dt>Altura aproximada</dt>
+                    <dd>{publication.height ?? 'Não informada'}</dd>
+                  </div>
+                  <div className="detail-fact">
+                    <dt>Vestimenta no último contato</dt>
+                    <dd>{publication.clothing ?? 'Não informada'}</dd>
+                  </div>
+                  <div className="detail-fact detail-fact-wide">
+                    <dt>Características físicas</dt>
+                    <dd>{publication.physicalCharacteristics ?? 'Não informadas'}</dd>
+                  </div>
+                  <div className="detail-fact detail-fact-wide">
+                    <dt>Sinais particulares</dt>
+                    <dd>{publication.distinguishingMarks ?? 'Não informados'}</dd>
+                  </div>
+                </dl>
+              </section>
+            )}
 
             <PublicationLocationOverview publication={publication} />
 
-            <section className="detail-section" aria-labelledby="circumstances-heading">
-              <div className="detail-section-header">
-                <p className="question-step-kicker">Contexto público autorizado</p>
-                <h2 id="circumstances-heading">Circunstâncias do desaparecimento</h2>
-              </div>
-              <p className="detail-circumstances-text">
-                {publication.circumstances ?? 'Nenhuma circunstância adicional foi informada.'}
-              </p>
-            </section>
+            {publication.visibility !== 'PUBLIC_APPROVED' && (
+              <section className="detail-section" aria-labelledby="circumstances-heading">
+                <div className="detail-section-header">
+                  <p className="question-step-kicker">Contexto público autorizado</p>
+                  <h2 id="circumstances-heading">Circunstâncias do desaparecimento</h2>
+                </div>
+                <p className="detail-circumstances-text">
+                  {publication.circumstances ?? 'Nenhuma circunstância adicional foi informada.'}
+                </p>
+              </section>
+            )}
 
             <aside className="detail-authority-notice" aria-labelledby="authority-guidance-heading">
               <div className="detail-authority-icon" aria-hidden="true">

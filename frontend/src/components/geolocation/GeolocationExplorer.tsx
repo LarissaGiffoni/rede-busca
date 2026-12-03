@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Compass } from 'lucide-react'
-import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { ApiError } from '../../services/api'
 import { geocodeLocality, listNearbyPlaces } from '../../services/geolocation.service'
@@ -55,6 +54,7 @@ function GeolocationExplorer({
   const [placesLoading, setPlacesLoading] = useState(false)
   const [estimateLoading, setEstimateLoading] = useState(false)
   const [geocodeError, setGeocodeError] = useState('')
+  const [locationExpired, setLocationExpired] = useState(false)
   const [placesError, setPlacesError] = useState('')
   const [estimateError, setEstimateError] = useState('')
   const [estimate, setEstimate] = useState<SearchRadiusEstimate | null>(null)
@@ -86,9 +86,8 @@ function GeolocationExplorer({
   )
 
   useEffect(() => {
-    if (!token) return
     const controller = startRequest('geocode')
-    void geocodeLocality({ city, state }, token, controller.signal)
+    void geocodeLocality({ city, state }, token ?? undefined, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return
         setCandidates(response.candidates)
@@ -122,14 +121,14 @@ function GeolocationExplorer({
 
   const loadPlaces = useCallback(
     async (locationId: string) => {
-      if (!token) return
-      const controller = startRequest('places')
+        const controller = startRequest('places')
       setPlacesLoading(true)
       setPlacesError('')
+      setLocationExpired(false)
       try {
         const response = await listNearbyPlaces(
           locationId,
-          token,
+          token ?? undefined,
           SERVICE_RADIUS_KM,
           controller.signal,
         )
@@ -137,6 +136,7 @@ function GeolocationExplorer({
       } catch (error) {
         if (controller.signal.aborted) return
         handleUnauthorized(error)
+        setLocationExpired(error instanceof ApiError && error.status === 404)
         setPlacesError(getErrorMessage(error, 'Não foi possível consultar estabelecimentos próximos.'))
       } finally {
         if (!controller.signal.aborted) setPlacesLoading(false)
@@ -147,7 +147,7 @@ function GeolocationExplorer({
 
   const loadEstimate = useCallback(
     async () => {
-      if (!simulationInput || !token) return
+      if (!simulationInput) return
       const controller = startRequest('estimate')
       setEstimateLoading(true)
       setEstimateError('')
@@ -155,7 +155,7 @@ function GeolocationExplorer({
       try {
         const result = await requestSearchRadiusEstimate(
           simulationInput,
-          token,
+          token ?? undefined,
           controller.signal,
         )
         if (!controller.signal.aborted) setEstimate(result)
@@ -171,7 +171,7 @@ function GeolocationExplorer({
   )
 
   const confirmLocation = async () => {
-    if (!token || !selectedCandidateId) return
+    if (!selectedCandidateId) return
     const controller = startRequest('geocode')
     setConfirming(true)
     setGeocodeError('')
@@ -182,7 +182,7 @@ function GeolocationExplorer({
     try {
       const response = await geocodeLocality(
         { city, state, candidateId: selectedCandidateId },
-        token,
+        token ?? undefined,
         controller.signal,
       )
       if (controller.signal.aborted) return
@@ -218,23 +218,6 @@ function GeolocationExplorer({
     )
   }
 
-  if (!token) {
-    return (
-      <section className="geolocation-panel" aria-labelledby="geolocation-heading">
-        <div className="geolocation-panel-heading">
-          <Compass size={18} aria-hidden="true" />
-          <h2 id="geolocation-heading">Mapa e serviços públicos</h2>
-        </div>
-        <p className="geolocation-auth-note">
-          Entre na sua conta para consultar o mapa e estabelecimentos públicos próximos à
-          localidade genérica.
-        </p>
-        <Link className="question-back" to="/login">
-          Entrar para consultar o mapa
-        </Link>
-      </section>
-    )
-  }
 
   return (
     <section className="geolocation-panel" aria-labelledby="geolocation-heading">
@@ -321,7 +304,8 @@ function GeolocationExplorer({
             <GeolocationFeedback
               kind="error"
               message={placesError}
-              onRetry={() => void loadPlaces(location.id)}
+              onRetry={locationExpired ? retryCandidates : () => void loadPlaces(location.id)}
+              retryLabel={locationExpired ? 'Pesquisar localidade novamente' : undefined}
               busy={placesLoading}
             />
           )}

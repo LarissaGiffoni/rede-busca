@@ -54,7 +54,7 @@ function MapViewport({
 
     const center: L.LatLngExpression = [location.latitude, location.longitude]
     if (radiusMeters !== null && radiusMeters > 0) {
-      const bounds = L.circle(center, { radius: radiusMeters }).getBounds()
+      const bounds = L.latLng(center).toBounds(radiusMeters * 2)
       map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 })
       return
     }

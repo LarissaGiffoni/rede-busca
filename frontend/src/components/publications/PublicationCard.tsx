@@ -28,13 +28,15 @@ function PublicationCard({
       <div className="pub-card-body">
         <div className="pub-card-meta-top">
           <PublicationStatusBadge status={publication.status} />
-          {publication.visibility === 'OWNER_ONLY' ? (
+          {publication.visibility === 'OWNER_ONLY' && publication.moderation !== 'PUBLIC' ? (
             <span className="pub-visibility-tag">
               <LockKeyhole size={11} aria-hidden="true" />
-              Restrito ao autor
+              {publication.moderation === 'PENDING' ? 'Aguardando revisão' : 'Restrito ao autor'}
             </span>
           ) : (
-            <span className="pub-visibility-tag is-demo">Exemplo fictício</span>
+            <span className="pub-visibility-tag">
+              {publication.visibility === 'PUBLIC_DEMO' ? 'Exemplo fictício' : 'Divulgação aprovada'}
+            </span>
           )}
         </div>
 

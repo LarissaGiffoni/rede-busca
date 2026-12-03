@@ -16,14 +16,14 @@ function PublicationPhoto({
   variant = 'card',
 }: PublicationPhotoProps) {
   const { token } = useAuth()
-  const [photo, setPhoto] = useState<{ path: string; token: string; url: string } | null>(null)
+  const [photo, setPhoto] = useState<{ path: string; token: string | null; url: string } | null>(null)
 
   useEffect(() => {
-    if (!photoUrl || !token) return
+    if (!photoUrl) return
     const controller = new AbortController()
     let url: string | undefined
 
-    getPublicationPhoto(photoUrl, token, controller.signal)
+    getPublicationPhoto(photoUrl, token ?? undefined, controller.signal)
       .then((blob) => {
         if (controller.signal.aborted) return
         url = URL.createObjectURL(blob)

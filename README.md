@@ -270,7 +270,7 @@ Os testes HTTP abrem portas temporárias em loopback e usam dependências simula
 
 ## Segurança e privacidade
 
-Casos reais e fotografias ficam restritos ao proprietário. Senhas usam bcrypt e as rotas privadas exigem JWT. Registros de menores exigem a declaração de autorização do responsável legal. As fotos são recodificadas e persistidas no PostgreSQL. Para apresentação acadêmica, use registros e imagens sintéticos. As medidas adotadas e os limites operacionais estão no [acompanhamento de segurança e LGPD](documento/ACOMPANHAMENTO_SEGURANCA_LGPD.md). O contrato HTTP está em [OpenAPI](backend/openapi.yaml).
+Casos e fotografias começam privados. Casos de adultos só aparecem no feed público após autorização explícita e aprovação independente. Registros de menores permanecem privados. Senhas usam bcrypt e as rotas privadas exigem JWT. Registros de menores exigem a declaração de autorização do responsável legal. As fotos são recodificadas e persistidas no PostgreSQL. Para apresentação acadêmica, use registros e imagens sintéticos. As medidas adotadas e os limites operacionais estão no [acompanhamento de segurança e LGPD](documento/ACOMPANHAMENTO_SEGURANCA_LGPD.md). O fluxo atual de divulgação e mapa está no [acompanhamento técnico](documento/ACOMPANHAMENTO_DIVULGACAO_MAPA.md). O contrato HTTP está em [OpenAPI](backend/openapi.yaml).
 
 ## Desenvolvimento orientado a IA
 

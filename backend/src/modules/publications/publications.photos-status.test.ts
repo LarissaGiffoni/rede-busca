@@ -121,17 +121,17 @@ test('restringe a leitura da fotografia ao proprietário e serve bytes privados'
     assert.deepEqual(args.select, { content: true });
     assert.equal(args.where?.publicationId, id);
     assert.equal(args.where?.position, 0);
-    return args.where?.publication && 'authorId' in args.where.publication &&
-      args.where.publication.authorId === owner ? { content: bytes } : null;
+    return args.where?.publication && 'OR' in args.where.publication &&
+      args.where.publication.OR?.some(rule => rule.authorId === owner) ? { content: bytes } : null;
   });
 
   const get = (position: string, token?: string) =>
     fetch(`${baseUrl}/${id}/photos/${position}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-  assert.equal((await get('0')).status, 401);
+  assert.equal((await get('0')).status, 404);
   assert.equal((await get('3', ownerToken)).status, 400);
-  assert.equal(read.mock.callCount(), 0);
+  assert.equal(read.mock.callCount(), 1);
   assert.equal((await get('0', otherToken)).status, 404);
   const response = await get('0', ownerToken);
   assert.equal(response.status, 200);
@@ -187,4 +187,117 @@ test('valida autoria, regras de transição, repetição e conflito de concorrê
   concurrentChange = true;
   assert.equal((await patch({ status: 'LOCATED' })).status, 409);
   assert.equal(current, 'CLOSED');
+});
+
+test('publicação de adulto exige consentimento e revisão independente, com fotos opcionais e revogação', async (t) => {
+  const { baseUrl, ownerToken, otherToken } = await serverFor(t);
+  const reviewer = 'revisor-ficticio';
+  const previous = process.env.PUBLICATION_REVIEWER_IDS;
+  process.env.PUBLICATION_REVIEWER_IDS = `${reviewer},${owner}`;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PUBLICATION_REVIEWER_IDS;
+    else process.env.PUBLICATION_REVIEWER_IDS = previous;
+  });
+  const reviewerToken = createAuthToken(reviewer);
+  let reviewerExists = true;
+  mockDelegate(t, prisma.user, 'findUnique', async (args: Prisma.UserFindUniqueArgs) =>
+    args.where.id === owner || (args.where.id === reviewer && reviewerExists) ? { id: args.where.id } : null);
+  const row = {
+    ...publication, id, authorId: owner, status: 'OPEN', age: 17, createdAt: new Date(),
+    lastContactDate: new Date('2026-10-03'), lastContactTime: new Date('1970-01-01T09:30:00Z'),
+    visibility: 'PRIVATE', publishPhotos: false, reviewRequestId: null as string | null,
+    photos: [{ position: 0 }], medical: 'Dado privado sintético',
+    circumstances: 'Informação que nunca compõe o DTO público',
+  };
+
+  function matches(where: Prisma.PublicationWhereInput = {}): boolean {
+    if (where.AND && Array.isArray(where.AND)) return where.AND.every(matches);
+    if (where.OR) return where.OR.some(matches);
+    return Object.entries(where).every(([key, value]) => {
+      if (key === 'privateDetails') return row.privateDetails.responsibilityConfirmed;
+      if (key === 'age' && value && typeof value === 'object' && 'gte' in value) return row.age >= Number(value.gte);
+      if (key === 'authorId' && value && typeof value === 'object' && 'not' in value) return row.authorId !== value.not;
+      return row[key as keyof typeof row] === value;
+    });
+  }
+
+  mockDelegate(t, prisma.publication, 'findUnique', async (args: Prisma.PublicationFindUniqueArgs) =>
+    matches(args.where) ? { ...row } : null);
+  mockDelegate(t, prisma.publication, 'findMany', async (args: Prisma.PublicationFindManyArgs) =>
+    matches(args.where) ? [{ ...row }] : []);
+  mockDelegate(t, prisma.publication, 'count', async (args: Prisma.PublicationCountArgs) =>
+    matches(args.where) ? 1 : 0);
+  mockDelegate(t, prisma.publication, 'updateMany', async (args: Prisma.PublicationUpdateManyArgs) => {
+    if (!matches(args.where)) return { count: 0 };
+    Object.assign(row, args.data);
+    return { count: 1 };
+  });
+  mockDelegate(t, prisma.publicationPhoto, 'findFirst', async (args: Prisma.PublicationPhotoFindFirstArgs) =>
+    args.where?.publicationId === id && matches(args.where.publication as Prisma.PublicationWhereInput) ?
+      { content: Buffer.from([1, 2, 3]) } : null);
+
+  const get = (path: string, token?: string) =>
+    fetch(baseUrl + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const patch = (path: string, body: unknown, token: string) => fetch(`${baseUrl}/${id}/${path}`, {
+    method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const request = { action: 'request', consent: true, publishPhotos: true };
+  const detail = '/' + id;
+  const photo = detail + '/photos/0';
+  assert.equal((await get(detail)).status, 401);
+  assert.equal((await get(detail, otherToken)).status, 404);
+  assert.equal((await get(photo)).status, 404);
+  assert.deepEqual((await (await get('')).json()).publications, []);
+  assert.equal((await patch('visibility', request, ownerToken)).status, 409);
+  row.age = 21;
+  assert.equal((await patch('visibility', request, otherToken)).status, 404);
+  assert.equal((await patch('visibility', { ...request, consent: false }, ownerToken)).status, 400);
+  assert.equal((await patch('visibility', request, ownerToken)).status, 200);
+  assert.equal((await get(detail)).status, 401);
+  assert.equal((await get(photo)).status, 404);
+  assert.equal((await get(photo, reviewerToken)).status, 200);
+  assert.equal((await get('/review-queue', otherToken)).status, 404);
+  const queue = await (await get('/review-queue', reviewerToken)).json();
+  const requestId = queue.publications[0].reviewRequestId;
+  const approval = { requestId, decision: 'approve', authorizationVerified: true };
+  assert.equal((await patch('review', { ...approval, authorizationVerified: false }, reviewerToken)).status, 400);
+  assert.equal((await patch('review', approval, ownerToken)).status, 409);
+  assert.equal((await patch('review', approval, otherToken)).status, 404);
+  reviewerExists = false;
+  assert.equal((await get('/review-queue', reviewerToken)).status, 404);
+  assert.equal((await get(photo, reviewerToken)).status, 404);
+  assert.equal((await patch('review', approval, reviewerToken)).status, 404);
+  assert.equal(row.visibility, 'PENDING');
+  reviewerExists = true;
+  assert.equal((await patch('review', approval, reviewerToken)).status, 200);
+  for (const token of [undefined, otherToken]) {
+    const response = await get(detail, token);
+    assert.equal(response.status, 200);
+    const { publication: visible } = await response.json();
+    assert.equal(visible.visibility, 'PUBLIC_APPROVED');
+    assert.equal(visible.circumstances, null);
+    assert.equal(visible.neighborhood, '');
+    for (const field of ['reviewRequestId', 'authorId', 'reviewedBy', 'privateDetails', 'medical', 'contactPhone', 'lastKnownAddress']) {
+      assert.equal(visible[field], undefined, field);
+    }
+    assert.equal(visible.isOwner, false);
+    assert.equal(visible.photoUrl, `/api/publications${photo}`);
+  }
+  assert.equal((await (await get('')).json()).publications.length, 1);
+  const image = await get(photo);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await patch('status', { status: 'LOCATED' }, otherToken)).status, 404);
+  assert.equal((await patch('status', { status: 'LOCATED' }, ownerToken)).status, 200);
+  assert.equal((await patch('visibility', { action: 'revoke' }, ownerToken)).status, 200);
+  assert.equal((await get(photo)).status, 404);
+  assert.equal((await get(photo, ownerToken)).status, 200);
+  assert.equal((await get(detail, otherToken)).status, 404);
+  assert.deepEqual((await (await get('')).json()).publications, []);
+  assert.equal((await patch('visibility', { ...request, publishPhotos: false }, ownerToken)).status, 200);
+  assert.equal((await patch('review', approval, reviewerToken)).status, 409);
+  assert.equal((await patch('review', { ...approval, requestId: row.reviewRequestId }, reviewerToken)).status, 200);
+  assert.equal((await get(detail)).status, 200);
+  assert.equal((await get(photo)).status, 404);
 });

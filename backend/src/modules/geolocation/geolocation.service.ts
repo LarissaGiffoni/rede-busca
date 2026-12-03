@@ -94,6 +94,8 @@ type CacheEntry<T> = {
   expiresAt: number;
 };
 
+const OSM_REFERENCE_LABELS = { node: 'nó', way: 'via', relation: 'relação' } as const;
+
 type CachedCandidates = {
   city: string;
   state: string;
@@ -103,6 +105,8 @@ type CachedCandidates = {
 const addressSchema = z.record(z.string(), z.string()).optional();
 const nominatimResultSchema = z.object({
   place_id: z.union([z.number(), z.string()]),
+  osm_type: z.enum(['node', 'way', 'relation']).optional(),
+  osm_id: z.union([z.number(), z.string()]).optional(),
   lat: z.union([z.string(), z.number()]),
   lon: z.union([z.string(), z.number()]),
   address: addressSchema,
@@ -146,7 +150,8 @@ function getProviderConfig(): GeolocationProviderConfig {
   try {
     for (const endpoint of [nominatimBaseUrl, overpassUrl, ...(overpassFallbackUrl ? [overpassFallbackUrl] : [])]) {
       const url = new URL(endpoint);
-      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        (process.env.NODE_ENV === 'production' && url.protocol !== 'https:')) {
         throw new Error('URL do provedor inválida');
       }
     }
@@ -200,16 +205,18 @@ function toLocalityCandidate(
     address.municipality ??
     address.county;
   const resultState = address.state;
+  const matchesState = address['ISO3166-2-lvl4']
+    ? address['ISO3166-2-lvl4'] === `BR-${state}`
+    : Boolean(resultState && normalizeText(resultState) === normalizeText(STATE_NAMES[state]));
   const countryCode = address.country_code?.toLowerCase();
   const latitude = Number(raw.lat);
   const longitude = Number(raw.lon);
 
   if (
     !resultCity ||
-    !resultState ||
+    !matchesState ||
     countryCode !== 'br' ||
     normalizeText(resultCity) !== normalizeText(city) ||
-    normalizeText(resultState) !== normalizeText(STATE_NAMES[state]) ||
     !getBrazilianCoordinates(latitude, longitude)
   ) {
     return null;
@@ -231,7 +238,7 @@ function toLocalityCandidate(
 function classifyPlace(tags: Record<string, string>): NearbyPlaceCategory | null {
   if (tags.amenity === 'police') return 'police';
   if (tags.amenity === 'hospital' || tags.healthcare === 'hospital') return 'hospital';
-  if (tags.amenity === 'clinic') return 'health-unit';
+  if (tags.amenity === 'clinic' || tags.healthcare === 'clinic' || tags.healthcare === 'health_centre') return 'health-unit';
   return null;
 }
 
@@ -273,7 +280,7 @@ export function buildOverpassQuery(
     `[out:json][timeout:${timeoutSeconds}];`,
     '(',
     `nwr(around:${radiusMeters},${latitude},${longitude})[amenity~"^(hospital|police|clinic)$"];`,
-    `nwr(around:${radiusMeters},${latitude},${longitude})[healthcare=hospital];`,
+    `nwr(around:${radiusMeters},${latitude},${longitude})[healthcare~"^(hospital|clinic|health_centre)$"];`,
     ');',
     'out body center;',
   ].join('');
@@ -470,13 +477,25 @@ export class GeolocationService {
       throw new GeolocationInvalidProviderResponseError('Resposta inválida do serviço de geocodificação');
     }
 
-    const candidates = parsed.data
-      .map((item) => toLocalityCandidate(item, city, state))
-      .filter((item): item is GeocodeCandidate => item !== null);
-    return candidates.filter(
-      (candidate, index) =>
-        candidates.findIndex((other) => other.candidateId === candidate.candidateId) === index,
-    );
+    const distinct: { candidate: GeocodeCandidate; reference: string | null; position: string }[] = [];
+    for (const item of parsed.data) {
+      const candidate = toLocalityCandidate(item, city, state);
+      if (!candidate) continue;
+      const reference = item.osm_type && item.osm_id ? `${OSM_REFERENCE_LABELS[item.osm_type]} ${item.osm_id}` : null;
+      const position = `${candidate.latitude.toFixed(4)}, ${candidate.longitude.toFixed(4)}`;
+      if (distinct.some(other => other.candidate.candidateId === candidate.candidateId ||
+        (reference && reference === other.reference) ||
+        (position === other.position && (!reference || !other.reference)))) continue;
+      distinct.push({ candidate, reference, position });
+    }
+    return distinct.map(({ candidate, position, reference }) => {
+      if (distinct.length === 1) return candidate;
+      const samePosition = distinct.some(other => other.candidate !== candidate && other.position === position);
+      return {
+        ...candidate,
+        label: `${candidate.label} · ${position}${samePosition ? ` · Referência OSM ${reference}` : ''}`,
+      };
+    });
   }
 
   private async fetchNearbyPlaces(
@@ -493,14 +512,10 @@ export class GeolocationService {
     let raw: unknown;
     for (const [index, endpoint] of endpoints.entries()) {
       try {
-        raw = await this.fetchProviderJson(endpoint, {
-          method: 'POST',
-          headers: {
-            'User-Agent': config.userAgent,
-            Accept: 'application/json',
-            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          },
-          body: new URLSearchParams({ data: query }).toString(),
+        const url = new URL(endpoint);
+        url.searchParams.set('data', query);
+        raw = await this.fetchProviderJson(url.toString(), {
+          headers: { 'User-Agent': config.userAgent, Accept: 'application/json' },
           signal: AbortSignal.timeout(config.timeoutMs),
         });
         const envelope = overpassResponseSchema.safeParse(raw);
@@ -560,7 +575,7 @@ export class GeolocationService {
 
   private async fetchProviderJson(url: string, init: RequestInit): Promise<unknown> {
     try {
-      const response = await this.fetcher(url, init);
+      const response = await this.fetcher(url, { ...init, redirect: 'error' });
       if (response.status === 504 || response.status === 408) {
         throw new GeolocationProviderTimeoutError('Tempo limite do serviço externo excedido');
       }

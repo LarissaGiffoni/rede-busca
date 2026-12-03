@@ -203,7 +203,7 @@ test('converte a resposta Overpass, classifica categorias, calcula distância e 
   assert.ok(result.places.every((place) => place.distanceKm <= 2.5));
 
   const overpassCall = calls.find((call) => call.url.includes('overpass'));
-  const query = new URLSearchParams(String(overpassCall?.init?.body)).get('data') ?? '';
+  const query = new URL(overpassCall!.url).searchParams.get('data') ?? '';
   assert.match(query, /around:2500,-23\.5505,-46\.6333/);
   assert.match(query, /out body center;/);
   assert.doesNotMatch(query, /out.*tags/);
@@ -211,6 +211,7 @@ test('converte a resposta Overpass, classifica categorias, calcula distância e 
   assert.equal(query.includes('personName'), false);
   assert.equal(query.includes('Rua privada fictícia'), false);
   assert.equal(new Headers(overpassCall?.init?.headers).get('User-Agent'), 'RedeBusca-test/1.0');
+  assert.equal(overpassCall?.init?.redirect, 'error');
 });
 
 test('consulta inclui coordenadas dos nós e centros sem truncar antes de ordenar por distância', () => {
@@ -237,8 +238,9 @@ test('falhas Overpass não viram resultados vazios em cache e permitem recupera�
       fetcher: async (input) => {
         const url = String(input);
         if (url.includes('nominatim')) return response([nominatimItem()]);
-        calls.push(url);
-        if (url === config.overpassUrl) return failure();
+        const endpoint = url.split('?')[0];
+        calls.push(endpoint);
+        if (endpoint === config.overpassUrl) return failure();
         return response({ elements: [{ type: 'node', id: 42, lat: -23.55, lon: -46.63,
           tags: { amenity: 'police', name: 'Delegacia Fictícia' } }] });
       },
@@ -407,4 +409,21 @@ test('calcula distância em linha reta usando Haversine', () => {
     ),
     0,
   );
+});
+
+test('consolida opções municipais praticamente coincidentes e diferencia pontos distintos', async () => {
+  const service = new GeolocationService({
+    getConfig: () => config,
+    fetcher: async () => response([
+      { ...nominatimItem(), place_id: 123, lat: '-23.55000' },
+      { ...nominatimItem(), place_id: 456, lat: '-23.55004' },
+      { ...nominatimItem(), place_id: 789, osm_type: 'way', osm_id: 10, lat: '-23.60000' },
+      { ...nominatimItem(), place_id: 790, osm_type: 'relation', osm_id: 11, lat: '-23.60000' },
+    ]),
+  });
+  const { candidates } = await service.geocode({ city: 'Campinas', state: 'SP' });
+  assert.deepEqual(candidates.map(candidate => candidate.candidateId), ['123', '789', '790']);
+  assert.equal(new Set(candidates.map(candidate => candidate.label)).size, 3);
+  assert.match(candidates[1].label, /Referência OSM via 10/);
+  assert.match(candidates[2].label, /Referência OSM relação 11/);
 });

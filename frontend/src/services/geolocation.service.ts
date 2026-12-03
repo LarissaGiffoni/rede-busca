@@ -6,7 +6,7 @@ import type {
 
 export async function geocodeLocality(
   input: { city: string; state: string; candidateId?: string },
-  token: string,
+  token: string | undefined,
   signal?: AbortSignal,
 ): Promise<GeocodeResponse> {
   const body = {
@@ -33,7 +33,7 @@ export async function geocodeLocality(
 
 export async function listNearbyPlaces(
   locationId: string,
-  token: string,
+  token: string | undefined,
   radiusKm = 10,
   signal?: AbortSignal,
 ): Promise<NearbyPlacesResponse> {

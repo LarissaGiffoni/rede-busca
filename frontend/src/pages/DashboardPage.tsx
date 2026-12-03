@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, ArrowDownUp, LockKeyhole, Plus, RotateCcw, Search } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import AppFooter from '../components/layout/AppFooter'
 import AppNavbar from '../components/layout/AppNavbar'
 import PublicationCard from '../components/publications/PublicationCard'
@@ -18,7 +18,10 @@ import {
 const PAGE_SIZE = 9
 
 function DashboardPage() {
-  const { user, token, signOut } = useAuth()
+  const { user } = useAuth()
+  const [searchParams] = useSearchParams()
+  const demo = searchParams.get('demo') === 'true'
+  const [demoAvailable, setDemoAvailable] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [cityInput, setCityInput] = useState('')
   const [appliedFilters, setAppliedFilters] = useState<{
@@ -43,7 +46,6 @@ function DashboardPage() {
     totalPages: 0,
     hasMore: false,
   })
-  const [mode, setMode] = useState<'demo' | 'owner-only' | 'restricted'>('owner-only')
   const [availableCities, setAvailableCities] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -63,7 +65,7 @@ function DashboardPage() {
       try {
         const result = await listPublications(
           {
-            page,
+            page, demo,
             limit: PAGE_SIZE,
             search: appliedFilters.search || undefined,
             state: appliedFilters.state || undefined,
@@ -71,7 +73,6 @@ function DashboardPage() {
             sort: appliedFilters.sort,
             status: appliedFilters.status || undefined,
           },
-          token,
         )
 
         if (requestId !== requestIdRef.current) return
@@ -80,14 +81,10 @@ function DashboardPage() {
           append ? [...current, ...result.publications] : result.publications,
         )
         setPagination(result.pagination)
-        setMode(result.meta.mode)
+        setDemoAvailable(Boolean(result.meta.demoAvailable))
         setAvailableCities(result.meta.availableCities)
       } catch (error) {
         if (requestId !== requestIdRef.current) return
-        if (error instanceof ApiError && error.status === 401) {
-          signOut()
-          return
-        }
         setErrorMessage(
           error instanceof ApiError
             ? error.message
@@ -100,7 +97,7 @@ function DashboardPage() {
         }
       }
     },
-    [appliedFilters, signOut, token],
+    [appliedFilters, demo],
   )
 
   useEffect(() => {
@@ -108,7 +105,7 @@ function DashboardPage() {
 
     listPublications(
       {
-        page: 1,
+        page: 1, demo,
         limit: PAGE_SIZE,
         search: appliedFilters.search || undefined,
         state: appliedFilters.state || undefined,
@@ -116,22 +113,17 @@ function DashboardPage() {
         sort: appliedFilters.sort,
         status: appliedFilters.status || undefined,
       },
-      token,
     )
       .then((result) => {
         if (requestId !== requestIdRef.current) return
         setPublications(result.publications)
         setPagination(result.pagination)
-        setMode(result.meta.mode)
+        setDemoAvailable(Boolean(result.meta.demoAvailable))
         setAvailableCities(result.meta.availableCities)
         setErrorMessage('')
       })
       .catch((error) => {
         if (requestId !== requestIdRef.current) return
-        if (error instanceof ApiError && error.status === 401) {
-          signOut()
-          return
-        }
         setErrorMessage(
           error instanceof ApiError
             ? error.message
@@ -148,7 +140,7 @@ function DashboardPage() {
     return () => {
       requestIdRef.current += 1
     }
-  }, [appliedFilters, signOut, token])
+  }, [appliedFilters, demo])
 
   if (!user) return null
 
@@ -200,13 +192,17 @@ function DashboardPage() {
               <Plus size={16} aria-hidden="true" />
               Registrar desaparecimento
             </Link>
-            <Link className="feed-secondary-cta" to="/minhas-publicacoes">
-              Minhas publicações
-            </Link>
+            {user && <Link className="feed-secondary-cta" to="/minhas-publicacoes">Minhas publicações</Link>}
+            {(demoAvailable || demo) && (
+              <Link className="feed-secondary-cta" to={demo ? '/dashboard' : '/dashboard?demo=true'}
+                onClick={() => setLoading(true)}>
+                {demo ? 'Ver casos públicos' : 'Ver demonstração acadêmica'}
+              </Link>
+            )}
           </div>
         </section>
 
-        {mode === 'demo' ? (
+        {demo ? (
           <div className="feed-mode-notice" role="note">
             <LockKeyhole size={16} aria-hidden="true" />
             <p>
@@ -218,7 +214,7 @@ function DashboardPage() {
           <div className="feed-mode-notice" role="note">
             <LockKeyhole size={16} aria-hidden="true" />
             <p>
-              <strong>Visualização restrita ao proprietário:</strong> registros não aprovados para
+              <strong>Aprovação obrigatória:</strong> registros não aprovados para
               divulgação pública ficam visíveis apenas para a conta que os cadastrou.
             </p>
           </div>

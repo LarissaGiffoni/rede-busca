@@ -22,3 +22,9 @@ services:
         value: "1"
       - key: DEMO_FEED_ENABLED
         value: "false"
+      - key: PUBLICATION_REVIEWER_IDS
+        sync: false
+      - key: OVERPASS_FALLBACK_URL
+        value: https://overpass.private.coffee/api/interpreter
+      - key: GEOLOCATION_PROVIDER_TIMEOUT_MS
+        value: "12000"

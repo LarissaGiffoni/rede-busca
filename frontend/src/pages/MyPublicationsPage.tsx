@@ -16,6 +16,7 @@ const PAGE_SIZE = 9
 function MyPublicationsPage() {
   const { token, signOut } = useAuth()
   const [status, setStatus] = useState<PublicationStatus | ''>('')
+  const [canReview, setCanReview] = useState(false)
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
   const [publications, setPublications] = useState<PublicPublication[]>([])
   const [pagination, setPagination] = useState<PaginationMeta>({
@@ -51,6 +52,7 @@ function MyPublicationsPage() {
           append ? [...current, ...result.publications] : result.publications,
         )
         setPagination(result.pagination)
+        setCanReview(Boolean(result.meta.canReview))
       } catch (error) {
         if (requestId !== requestIdRef.current) return
         if (error instanceof ApiError && error.status === 401) {
@@ -81,6 +83,7 @@ function MyPublicationsPage() {
         if (requestId !== requestIdRef.current) return
         setPublications(result.publications)
         setPagination(result.pagination)
+        setCanReview(Boolean(result.meta.canReview))
         setErrorMessage('')
       })
       .catch((error) => {
@@ -124,6 +127,7 @@ function MyPublicationsPage() {
             </p>
           </div>
           <div className="feed-hero-actions">
+            {canReview && <Link className="feed-secondary-cta" to="/revisao-publicacoes">Revisar solicitações</Link>}
             <Link className="dashboard-create-link feed-primary-cta" to="/desaparecimentos/novo">
               <Plus size={16} aria-hidden="true" />
               Registrar desaparecimento

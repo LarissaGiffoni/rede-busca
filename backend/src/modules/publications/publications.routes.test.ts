@@ -152,6 +152,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: 'Camisa azul',
       circumstances: 'Circunstância fictícia autorizada',
       likelyTransport: 'WALKING' as const,
+      visibility: 'PRIVATE' as const,
+      publishPhotos: false,
       status: 'OPEN' as const,
       photos: [{ position: 0 }],
       createdAt: new Date('2026-11-30T10:00:00.000Z'),
@@ -172,6 +174,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: null,
       circumstances: null,
       likelyTransport: 'VEHICLE' as const,
+      visibility: 'PRIVATE' as const,
+      publishPhotos: false,
       status: 'OPEN' as const,
       photos: [],
       createdAt: new Date('2026-11-28T10:00:00.000Z'),
@@ -192,6 +196,8 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       clothing: null,
       circumstances: null,
       likelyTransport: null,
+      visibility: 'PRIVATE' as const,
+      publishPhotos: false,
       status: 'OPEN' as const,
       photos: [],
       createdAt: new Date('2026-12-01T10:00:00.000Z'),
@@ -214,6 +220,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
       const clauses = Array.isArray(where.AND) ? where.AND : [where];
       return clauses.every((clause) => {
         if (typeof clause.authorId === 'string' && row.authorId !== clause.authorId) return false;
+        if (typeof clause.visibility === 'string' && row.visibility !== clause.visibility) return false;
         if (typeof clause.status === 'string' && row.status !== clause.status) return false;
         if (typeof clause.state === 'string' && row.state !== clause.state) return false;
         if (clause.city && typeof clause.city === 'object' && 'contains' in clause.city && clause.city.contains) {
@@ -259,7 +266,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
     findUnique: async (args: Prisma.PublicationFindUniqueArgs) => {
       assert.ok(args.select, 'select explícito é obrigatório');
       assert.ok(!('privateDetails' in args.select), 'privateDetails não deve ser selecionado');
-      const found = dbRecords.find((item) => item.id === args.where.id && item.authorId === args.where.authorId);
+      const found = dbRecords.find((item) => item.id === args.where.id && (!args.where.authorId || item.authorId === args.where.authorId) && (!args.where.visibility || item.visibility === args.where.visibility));
       return found ?? null;
     },
   });
@@ -283,7 +290,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   assert.equal(anonList.status, 200);
   const anonBody = await anonList.json();
   assert.equal(anonBody.publications.length, 0);
-  assert.equal(anonBody.meta.mode, 'restricted');
+  assert.equal(anonBody.meta.mode, 'public');
 
   // 2. Token inválido retorna 401
   assert.equal((await get('', 'token-invalido')).status, 401);
@@ -364,7 +371,7 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
 
   // 5. Modo demonstração acadêmica explícito: serve apenas registros fictícios autorizados, separados de dados reais
   process.env.DEMO_FEED_ENABLED = 'true';
-  const demoFeed = await get('?page=1&limit=4&sort=newest');
+  const demoFeed = await get('?demo=true&page=1&limit=4&sort=newest');
   assert.equal(demoFeed.status, 200);
   const demoFeedBody = await demoFeed.json();
   assert.equal(demoFeedBody.meta.mode, 'demo');
@@ -377,11 +384,11 @@ test('GET /api/publications, /mine e /:id respeitam paginação, filtros, autori
   );
   assertNoSensitiveKeys(demoFeedBody);
 
-  const demoClosed = await get('?status=CLOSED');
+  const demoClosed = await get('?demo=true&status=CLOSED');
   assert.equal((await demoClosed.json()).pagination.total, 0);
 
   // Filtro por estado + cidade no modo demo
-  const demoSpCampinas = await get('?state=SP&city=Campinas');
+  const demoSpCampinas = await get('?demo=true&state=SP&city=Campinas');
   const demoSpCampinasBody = await demoSpCampinas.json();
   assert.equal(demoSpCampinasBody.publications.length, 2);
   assert.ok(new Date(demoSpCampinasBody.publications[0].createdAt) > new Date(demoSpCampinasBody.publications[1].createdAt));

@@ -1,7 +1,7 @@
 import type { TransportMode } from './questionnaire'
 
 export type PublicationStatus = 'OPEN' | 'LOCATED' | 'CLOSED'
-export type PublicationVisibility = 'OWNER_ONLY' | 'PUBLIC_DEMO'
+export type PublicationVisibility = 'OWNER_ONLY' | 'PUBLIC_DEMO' | 'PUBLIC_APPROVED' | 'IN_REVIEW'
 
 export interface PublicPublication {
   id: string
@@ -23,6 +23,8 @@ export interface PublicPublication {
   isOwner: boolean
   photoUrl: string | null
   photoUrls?: string[]
+  moderation?: 'PRIVATE' | 'PENDING' | 'PUBLIC'
+  reviewRequestId?: string
   createdAt: string
 }
 
@@ -38,7 +40,9 @@ export interface PublicationListResponse {
   publications: PublicPublication[]
   pagination: PaginationMeta
   meta: {
-    mode: 'demo' | 'owner-only' | 'restricted'
+    mode: 'demo' | 'owner-only' | 'public' | 'review'
+    demoAvailable?: boolean
+    canReview?: boolean
     availableStates: string[]
     availableCities: string[]
   }
@@ -49,6 +53,7 @@ export interface PublicationDetailResponse {
 }
 
 export interface PublicationListFilters {
+  demo?: boolean
   page?: number
   limit?: number
   search?: string

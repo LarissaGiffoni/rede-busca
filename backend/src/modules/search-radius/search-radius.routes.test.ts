@@ -7,7 +7,7 @@ import express from 'express';
 import { createAuthToken } from '../auth/auth.jwt';
 import searchRadiusRoutes from './search-radius.routes';
 
-test('POST /api/search-radius/calculate exige autenticação, valida entradas e calcula com relógio controlado', async (t) => {
+test('POST /api/search-radius/calculate aceita consulta pública, valida entradas e calcula com relógio controlado', async (t) => {
   const fixedNow = new Date('2026-12-01T18:00:00.000Z');
   t.mock.timers.enable({ apis: ['Date'], now: fixedNow });
 
@@ -44,7 +44,7 @@ test('POST /api/search-radius/calculate exige autenticação, valida entradas e 
       body: JSON.stringify(data),
     });
 
-  // Sem autenticação ou token inválido
+  // Consulta anônima permitida, com rejeição de token inválido quando fornecido
   assert.equal(
     (
       await post({
@@ -53,7 +53,7 @@ test('POST /api/search-radius/calculate exige autenticação, valida entradas e 
         likelyTransport: 'walking',
       })
     ).status,
-    401,
+    200,
   );
   assert.equal(
     (

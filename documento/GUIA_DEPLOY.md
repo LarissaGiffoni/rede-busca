@@ -2,6 +2,8 @@
 
 O backend usa Render, a interface usa Vercel e as fotos usam o PostgreSQL existente do Render. O `render.yaml` define apenas um serviço web. Para um backend existente, aplique as configurações no Dashboard correspondente ao serviço. A entrega usa a branch `main` e requer que a equipe disponibilize a revisão aprovada no repositório conectado antes de iniciar o deploy.
 
+A revisão de divulgação pública adiciona a migration `20261203180000_publication_visibility` e variáveis para a fila de revisão e o provedor alternativo. Consulte as [etapas de reimplantação e verificação](ACOMPANHAMENTO_DIVULGACAO_MAPA.md#reconexão-e-reimplantação).
+
 ## 1. Backend no Render
 
 | Parâmetro | Valor |

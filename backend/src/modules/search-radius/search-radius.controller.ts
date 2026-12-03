@@ -3,11 +3,6 @@ import { calculateSearchRadiusSchema } from './search-radius.schema';
 import { calculateSearchRadius, FutureLastContactError } from './search-radius.service';
 
 export const calculate: RequestHandler = (req, res) => {
-  if (!req.user) {
-    res.status(401).json({ error: 'Token de autenticação inválido ou ausente' });
-    return;
-  }
-
   const result = calculateSearchRadiusSchema.safeParse(req.body);
   if (!result.success) {
     res.status(400).json({

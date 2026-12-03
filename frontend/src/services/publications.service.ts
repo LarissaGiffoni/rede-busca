@@ -1,4 +1,4 @@
-import { apiRequest } from './api'
+import { ApiError, apiRequest } from './api'
 import { isPublicationPhotoPath } from '../types/publication'
 import type {
   PublicationDetailResponse,
@@ -78,6 +78,7 @@ export async function publishQuestionnaire(
 function buildPublicationsQuery(filters: PublicationListFilters): string {
   const params = new URLSearchParams()
 
+  if (filters.demo) params.set('demo', 'true')
   if (filters.page && filters.page > 1) params.set('page', String(filters.page))
   if (filters.limit) params.set('limit', String(filters.limit))
   if (filters.search?.trim()) params.set('search', filters.search.trim())
@@ -116,24 +117,33 @@ export function listMyPublications(
   )
 }
 
-export function getPublicationById(
+export async function getPublicationById(
   id: string,
   token?: string | null,
 ): Promise<PublicationDetailResponse> {
-  return apiRequest<PublicationDetailResponse>(
-    `/api/publications/${encodeURIComponent(id)}`,
-    {
-      method: 'GET',
-      token: token ?? undefined,
-    },
-  )
+  const path = `/api/publications/${encodeURIComponent(id)}`
+  try {
+    return await apiRequest<PublicationDetailResponse>(path, { token: token ?? undefined })
+  } catch (error) {
+    if (token && error instanceof ApiError && error.status === 401) {
+      return apiRequest<PublicationDetailResponse>(path)
+    }
+    throw error
+  }
 }
 
-export function getPublicationPhoto(path: string, token: string, signal: AbortSignal) {
+export async function getPublicationPhoto(path: string, token: string | undefined, signal: AbortSignal) {
   if (!isPublicationPhotoPath(path)) {
     throw new Error('Caminho da fotografia inválido.')
   }
-  return apiRequest(path, { token, signal, cache: 'no-store' }, 'blob')
+  try {
+    return await apiRequest(path, { token, signal, cache: 'no-store' }, 'blob')
+  } catch (error) {
+    if (token && error instanceof ApiError && error.status === 401) {
+      return apiRequest(path, { signal, cache: 'no-store' }, 'blob')
+    }
+    throw error
+  }
 }
 
 export function changePublicationStatus(id: string, status: PublicationStatus, token: string) {
@@ -141,4 +151,25 @@ export function changePublicationStatus(id: string, status: PublicationStatus, t
     `/api/publications/${encodeURIComponent(id)}/status`,
     { method: 'PATCH', token, body: JSON.stringify({ status }) },
   )
+}
+
+export function updatePublicationVisibility(
+  id: string, token: string,
+  body: { action: 'revoke' } | { action: 'request'; consent: true; publishPhotos: boolean },
+) {
+  return apiRequest<{ message: string }>(`/api/publications/${encodeURIComponent(id)}/visibility`, {
+    method: 'PATCH', token, body: JSON.stringify(body),
+  })
+}
+
+export function listPublicationReviews(page: number, token: string, signal: AbortSignal) {
+  return apiRequest<PublicationListResponse>(`/api/publications/review-queue?page=${page}`, { token, signal })
+}
+
+export function decidePublicationReview(id: string, requestId: string, decision: 'approve' | 'reject', token: string) {
+  return apiRequest<{ message: string }>(`/api/publications/${encodeURIComponent(id)}/review`, {
+    method: 'PATCH', token, body: JSON.stringify(
+      decision === 'approve' ? { requestId, decision, authorizationVerified: true } : { requestId, decision },
+    ),
+  })
 }

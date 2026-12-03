@@ -35,6 +35,12 @@ enum PublicationStatus {
   CLOSED
 }
 
+enum PublicationVisibility {
+  PRIVATE
+  PENDING
+  PUBLIC
+}
+
 model Publication {
   id                      String                     @id @default(uuid())
   authorId                String
@@ -54,11 +60,18 @@ model Publication {
   likelyTransport         PublicationTransportMode?
   createdAt               DateTime                   @default(now()) @db.Timestamptz(3)
   status                  PublicationStatus          @default(OPEN)
+  visibility              PublicationVisibility      @default(PRIVATE)
+  reviewRequestId         String?
+  publishPhotos           Boolean                    @default(false)
+  requestedAt             DateTime?                  @db.Timestamptz(3)
+  reviewedAt              DateTime?                  @db.Timestamptz(3)
+  reviewedBy              String?
   photos                  PublicationPhoto[]
   privateDetails          PublicationPrivateDetails?
 
   @@index([authorId])
   @@index([authorId, status])
+  @@index([visibility, createdAt])
   @@map("tbl_002_publication")
 }
 

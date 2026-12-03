@@ -32,7 +32,7 @@ export function resolveClientTimezone(dateString: string, timeString: string): s
 
 export async function requestSearchRadiusEstimate(
   input: SearchRadiusCalculationInput,
-  token: string,
+  token: string | undefined,
   signal?: AbortSignal,
 ): Promise<SearchRadiusEstimate> {
   const timezone =

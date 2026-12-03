@@ -1,5 +1,5 @@
 import type { PublicationStatus } from '@prisma/client';
-export type PublicationVisibility = 'OWNER_ONLY' | 'PUBLIC_DEMO';
+export type PublicationVisibility = 'OWNER_ONLY' | 'PUBLIC_DEMO' | 'PUBLIC_APPROVED' | 'IN_REVIEW';
 export type PublicTransportMode = 'walking' | 'vehicle' | 'public-transport' | 'unknown';
 
 export interface PublicPublication {
@@ -22,6 +22,8 @@ export interface PublicPublication {
   isOwner: boolean;
   photoUrl: string | null;
   photoUrls: string[];
+  reviewRequestId?: string;
+  moderation?: 'PRIVATE' | 'PENDING' | 'PUBLIC';
   createdAt: string;
 }
 

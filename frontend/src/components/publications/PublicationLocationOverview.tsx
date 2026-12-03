@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { createFictitiousDemoEstimateInput } from '../geolocation/geolocationFormatters'
 import { TRANSPORT_LABELS, type PublicPublication } from '../../types/publication'
 import { formatLongDateBR } from './publicationFormatters'
 import GeolocationExplorer from '../geolocation/GeolocationExplorer'
@@ -11,6 +13,7 @@ interface PublicationLocationOverviewProps {
  * exato nem raio individualizado para registros reais.
  */
 function PublicationLocationOverview({ publication }: PublicationLocationOverviewProps) {
+  const [demoInput] = useState(createFictitiousDemoEstimateInput)
   return (
     <section
       className="detail-section detail-location-section"
@@ -23,15 +26,15 @@ function PublicationLocationOverview({ publication }: PublicationLocationOvervie
 
       <dl className="detail-facts-grid">
         <div className="detail-fact">
-          <dt>Data e horário aproximado</dt>
+          <dt>Último contato</dt>
           <dd>
-            {formatLongDateBR(publication.lastContactDate)} às {publication.lastContactTime}
+            {formatLongDateBR(publication.lastContactDate)}{publication.lastContactTime && ` às ${publication.lastContactTime}`}
           </dd>
         </div>
-        <div className="detail-fact">
+        {publication.neighborhood && <div className="detail-fact">
           <dt>Bairro / região aproximada</dt>
           <dd>{publication.neighborhood}</dd>
-        </div>
+        </div>}
         <div className="detail-fact">
           <dt>Cidade e estado</dt>
           <dd>
@@ -54,16 +57,12 @@ function PublicationLocationOverview({ publication }: PublicationLocationOvervie
         state={publication.state}
         simulationInput={
           publication.visibility === 'PUBLIC_DEMO'
-            ? {
-                lastContactDate: publication.lastContactDate,
-                lastContactTime: publication.lastContactTime,
-                likelyTransport: publication.likelyTransport ?? 'unknown',
-              }
+            ? demoInput
             : undefined
         }
         simulationDescription={
           publication.visibility === 'PUBLIC_DEMO'
-            ? 'Somente neste registro demonstrativo fictício: o círculo é uma simulação acadêmica ilustrativa, sem validade científica ou operacional, e não representa localização provável nem delimita busca real.'
+            ? 'Somente neste registro demonstrativo fictício: o círculo usa um cenário fictício de 30 minutos a pé, sem validade científica ou operacional, e não representa localização provável nem delimita busca real.'
             : undefined
         }
       />
