@@ -10,6 +10,7 @@ import type { MissingPersonQuestionnaire, SensitiveAnswer } from '../types/quest
 
 const optional = (text: string) => text.trim() || undefined
 const sensitive = (answer: SensitiveAnswer) => answer.preferNotToSay ? undefined : optional(answer.value)
+const PUBLICATIONS_TIMEOUT_MS = 25_000
 
 export function publicationPayload(answers: MissingPersonQuestionnaire) {
   const age = answers.age.trim() ? Number(answers.age) : undefined
@@ -100,6 +101,7 @@ export function listPublications(
     {
       method: 'GET',
       token: token ?? undefined,
+      timeoutMs: PUBLICATIONS_TIMEOUT_MS,
     },
   )
 }
@@ -113,6 +115,7 @@ export function listMyPublications(
     {
       method: 'GET',
       token,
+      timeoutMs: PUBLICATIONS_TIMEOUT_MS,
     },
   )
 }
@@ -163,12 +166,16 @@ export function updatePublicationVisibility(
 }
 
 export function listPublicationReviews(page: number, token: string, signal: AbortSignal) {
-  return apiRequest<PublicationListResponse>(`/api/publications/review-queue?page=${page}`, { token, signal })
+  return apiRequest<PublicationListResponse>(`/api/publications/review-queue?page=${page}`, {
+    token,
+    signal,
+    timeoutMs: PUBLICATIONS_TIMEOUT_MS,
+  })
 }
 
 export function decidePublicationReview(id: string, requestId: string, decision: 'approve' | 'reject', token: string) {
   return apiRequest<{ message: string }>(`/api/publications/${encodeURIComponent(id)}/review`, {
-    method: 'PATCH', token, body: JSON.stringify(
+    method: 'PATCH', token, timeoutMs: PUBLICATIONS_TIMEOUT_MS, body: JSON.stringify(
       decision === 'approve' ? { requestId, decision, authorizationVerified: true } : { requestId, decision },
     ),
   })

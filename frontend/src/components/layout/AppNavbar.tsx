@@ -24,7 +24,7 @@ function AppNavbar() {
         <div className="site-header-top">
           <Link
             className="dashboard-brand"
-            to={user ? '/dashboard' : '/login'}
+            to="/dashboard"
             aria-label="Rede Busca — Página inicial"
             onClick={closeMenu}
           >

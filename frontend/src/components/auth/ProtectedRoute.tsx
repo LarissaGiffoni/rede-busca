@@ -6,7 +6,8 @@ function ProtectedRoute() {
   const location = useLocation()
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location }} />
+    const { pathname, search, hash } = location
+    return <Navigate to="/login" replace state={{ from: { pathname, search, hash } }} />
   }
 
   return <Outlet />

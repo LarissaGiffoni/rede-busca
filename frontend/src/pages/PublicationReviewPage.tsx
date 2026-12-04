@@ -4,11 +4,12 @@ import AppNavbar from '../components/layout/AppNavbar'
 import AppFooter from '../components/layout/AppFooter'
 import PublicationPhoto from '../components/publications/PublicationPhoto'
 import { useAuth } from '../contexts/AuthContext'
+import { ApiError } from '../services/api'
 import { decidePublicationReview, listPublicationReviews } from '../services/publications.service'
 import type { PublicPublication } from '../types/publication'
 
 export default function PublicationReviewPage() {
-  const { token } = useAuth()
+  const { token, signOut } = useAuth()
   const [page, setPage] = useState(1)
   const [revision, setRevision] = useState(0)
   const [records, setRecords] = useState<PublicPublication[]>([])
@@ -28,14 +29,21 @@ export default function PublicationReviewPage() {
         setRecords(publications)
         setHasMore(pagination.hasMore)
       })
-      .catch((error: Error) => {
-        if (!controller.signal.aborted) setError(error.message)
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) {
+          signOut()
+          return
+        }
+        setError(error instanceof ApiError && error.status === 404
+          ? 'Sua conta não tem acesso às solicitações de divulgação.'
+          : 'Não foi possível carregar as solicitações. Tente novamente.')
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [token, page, revision])
+  }, [token, page, revision, signOut])
 
   async function decide(record: PublicPublication, decision: 'approve' | 'reject') {
     if (!token || !record.reviewRequestId || busy || (decision === 'approve' && !verified[record.reviewRequestId])) return
@@ -49,7 +57,11 @@ export default function PublicationReviewPage() {
       setPage(1)
       setRevision(value => value + 1)
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Não foi possível registrar a decisão.')
+      if (error instanceof ApiError && error.status === 401) {
+        signOut()
+        return
+      }
+      setError(error instanceof ApiError ? error.message : 'Não foi possível registrar a decisão.')
     } finally {
       setBusy(false)
     }

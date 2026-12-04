@@ -22,6 +22,7 @@ export class ApiError extends Error {
 type RequestOptions = Omit<RequestInit, 'headers'> & {
   headers?: HeadersInit
   token?: string
+  timeoutMs?: number
 }
 
 function getApiBaseUrl() {
@@ -73,6 +74,36 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
   responseType: 'json' | 'blob' = 'json',
+): Promise<T | Blob> {
+  const { timeoutMs, signal, ...requestOptions } = options
+  if (timeoutMs === undefined) return request<T>(path, options, responseType)
+
+  const controller = new AbortController()
+  const cancel = () => controller.abort(signal?.reason)
+  if (signal?.aborted) cancel()
+  else signal?.addEventListener('abort', cancel, { once: true })
+
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+
+  try {
+    return await request<T>(path, { ...requestOptions, signal: controller.signal }, responseType)
+  } catch (error) {
+    if (timedOut) throw new ApiError('O servidor demorou para responder. Tente novamente.', 0)
+    throw error
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: Omit<RequestOptions, 'timeoutMs'>,
+  responseType: 'json' | 'blob',
 ): Promise<T | Blob> {
   const { token, ...requestOptions } = options
   const headers = new Headers(requestOptions.headers)

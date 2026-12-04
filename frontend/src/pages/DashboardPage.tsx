@@ -142,8 +142,6 @@ function DashboardPage() {
     }
   }, [appliedFilters, demo])
 
-  if (!user) return null
-
   const hasActiveFilters = Boolean(
     appliedFilters.search || appliedFilters.state || appliedFilters.city || appliedFilters.status,
   )

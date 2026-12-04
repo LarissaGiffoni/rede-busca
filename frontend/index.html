@@ -10,9 +10,26 @@
     />
     <meta name="theme-color" content="#12344c" />
     <title>Rede Busca — Apoio e informação</title>
+    <style>
+      .app-startup {
+        min-height: 100vh;
+        padding: 2rem;
+        color: #f5f2eb;
+        background: #0c0c0c;
+        font: 1rem/1.5 system-ui, sans-serif;
+      }
+      .app-startup a { color: #e5c98c; }
+    </style>
+    <script src="/startup.js" defer></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="app-startup">
+        <p id="app-startup-status" role="status">Carregando a Rede Busca…</p>
+        <a href="" id="app-startup-reload">Recarregar página</a>
+        <noscript><p>Ative o JavaScript no navegador para usar a Rede Busca.</p></noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

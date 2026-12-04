@@ -57,12 +57,9 @@ function LoginPage() {
     try {
       await signIn({ email: values.email.trim(), password: values.password })
       const from = (
-        location.state as { from?: { pathname?: string; search?: string } } | null
+        location.state as { from?: { pathname: string; search: string; hash: string } } | null
       )?.from
-      const destination =
-        from?.pathname && from.pathname.startsWith('/')
-          ? `${from.pathname}${from.search ?? ''}`
-          : '/dashboard'
+      const destination = from && /^\/(?![\\/])/.test(from.pathname) ? from : '/dashboard'
       navigate(destination, { replace: true })
     } catch (error) {
       setFormMessage(
