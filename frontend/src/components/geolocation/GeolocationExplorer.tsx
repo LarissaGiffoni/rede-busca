@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Compass } from 'lucide-react'
-import { useAuth } from '../../contexts/AuthContext'
 import { ApiError } from '../../services/api'
 import { geocodeLocality, listNearbyPlaces } from '../../services/geolocation.service'
 import { requestSearchRadiusEstimate } from '../../services/searchRadius.service'
@@ -11,13 +10,14 @@ import type {
   NearbyPlace,
   NearbyPlaceCategory,
 } from '../../types/geolocation'
+import GeolocationErrorBoundary from './GeolocationErrorBoundary'
 import GeolocationFeedback from './GeolocationFeedback'
 import GeolocationLegend from './GeolocationLegend'
+import GeolocationMap from './GeolocationMap'
 import NearbyPlaceFilters from './NearbyPlaceFilters'
 import NearbyPlaceList from './NearbyPlaceList'
 import { radiusMetersForEstimate } from './geolocationFormatters'
 
-const GeolocationMap = lazy(() => import('./GeolocationMap'))
 const SERVICE_RADIUS_KM = 10
 const PLACE_CATEGORIES: NearbyPlaceCategory[] = ['hospital', 'health-unit', 'police']
 
@@ -34,13 +34,12 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-function GeolocationExplorer({
+function GeolocationPanel({
   city,
   state,
   simulationInput,
   simulationDescription,
 }: GeolocationExplorerProps) {
-  const { token, signOut } = useAuth()
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([])
   const [selectedCandidateId, setSelectedCandidateId] = useState('')
   const [location, setLocation] = useState<ConfirmedLocation | null>(null)
@@ -78,16 +77,9 @@ function GeolocationExplorer({
     return controller
   }, [])
 
-  const handleUnauthorized = useCallback(
-    (error: unknown) => {
-      if (error instanceof ApiError && error.status === 401) signOut()
-    },
-    [signOut],
-  )
-
   useEffect(() => {
     const controller = startRequest('geocode')
-    void geocodeLocality({ city, state }, token ?? undefined, controller.signal)
+    void geocodeLocality({ city, state }, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return
         setCandidates(response.candidates)
@@ -97,7 +89,6 @@ function GeolocationExplorer({
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
-        handleUnauthorized(error)
         setCandidates([])
         setGeocodeError(getErrorMessage(error, 'Não foi possível consultar a localidade.'))
       })
@@ -105,7 +96,7 @@ function GeolocationExplorer({
         if (!controller.signal.aborted) setGeocodeLoading(false)
       })
     return cancelRequests
-  }, [cancelRequests, city, geocodeAttempt, handleUnauthorized, startRequest, state, token])
+  }, [cancelRequests, city, geocodeAttempt, startRequest, state])
 
   const retryCandidates = () => {
     setGeocodeLoading(true)
@@ -121,28 +112,26 @@ function GeolocationExplorer({
 
   const loadPlaces = useCallback(
     async (locationId: string) => {
-        const controller = startRequest('places')
+      const controller = startRequest('places')
       setPlacesLoading(true)
       setPlacesError('')
       setLocationExpired(false)
       try {
         const response = await listNearbyPlaces(
           locationId,
-          token ?? undefined,
           SERVICE_RADIUS_KM,
           controller.signal,
         )
         if (!controller.signal.aborted) setPlaces(response.places)
       } catch (error) {
         if (controller.signal.aborted) return
-        handleUnauthorized(error)
         setLocationExpired(error instanceof ApiError && error.status === 404)
         setPlacesError(getErrorMessage(error, 'Não foi possível consultar estabelecimentos próximos.'))
       } finally {
         if (!controller.signal.aborted) setPlacesLoading(false)
       }
     },
-    [handleUnauthorized, startRequest, token],
+    [startRequest],
   )
 
   const loadEstimate = useCallback(
@@ -155,19 +144,24 @@ function GeolocationExplorer({
       try {
         const result = await requestSearchRadiusEstimate(
           simulationInput,
-          token ?? undefined,
+          undefined,
           controller.signal,
         )
-        if (!controller.signal.aborted) setEstimate(result)
+        if (controller.signal.aborted) return
+        if (typeof result.available !== 'boolean' ||
+          (result.available && (typeof result.radiusKm !== 'number' || !Number.isFinite(result.radiusKm) || result.radiusKm < 0)) ||
+          (result.unavailableReason != null && typeof result.unavailableReason !== 'string')) {
+          throw new Error('A resposta do cálculo demonstrativo está inválida.')
+        }
+        setEstimate(result)
       } catch (error) {
         if (controller.signal.aborted) return
-        handleUnauthorized(error)
         setEstimateError(getErrorMessage(error, 'Não foi possível calcular a simulação ilustrativa.'))
       } finally {
         if (!controller.signal.aborted) setEstimateLoading(false)
       }
     },
-    [handleUnauthorized, simulationInput, startRequest, token],
+    [simulationInput, startRequest],
   )
 
   const confirmLocation = async () => {
@@ -182,7 +176,6 @@ function GeolocationExplorer({
     try {
       const response = await geocodeLocality(
         { city, state, candidateId: selectedCandidateId },
-        token ?? undefined,
         controller.signal,
       )
       if (controller.signal.aborted) return
@@ -196,7 +189,6 @@ function GeolocationExplorer({
       void loadEstimate()
     } catch (error) {
       if (controller.signal.aborted) return
-      handleUnauthorized(error)
       setGeocodeError(getErrorMessage(error, 'Não foi possível confirmar esta localidade.'))
     } finally {
       if (!controller.signal.aborted) setConfirming(false)
@@ -335,20 +327,14 @@ function GeolocationExplorer({
             onChange={toggleCategory}
           />
 
-          <Suspense
-            fallback={
-              <div className="geolocation-map-frame geolocation-map-loading" role="status">
-                Carregando o mapa…
-              </div>
-            }
-          >
+          <GeolocationErrorBoundary key={location.id}>
             <GeolocationMap
               location={location}
               places={visiblePlaces}
               radiusMeters={radiusMeters}
               focusedPlace={focusedPlace}
             />
-          </Suspense>
+          </GeolocationErrorBoundary>
 
           <GeolocationLegend estimate={estimate} />
 
@@ -383,4 +369,10 @@ function GeolocationExplorer({
   )
 }
 
-export default GeolocationExplorer
+export default function GeolocationExplorer(props: GeolocationExplorerProps) {
+  return (
+    <GeolocationErrorBoundary key={`${props.city}:${props.state}`}>
+      <GeolocationPanel {...props} />
+    </GeolocationErrorBoundary>
+  )
+}

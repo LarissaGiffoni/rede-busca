@@ -4,7 +4,7 @@ import GeolocationExplorer from './GeolocationExplorer'
 import { createFictitiousDemoEstimateInput } from './geolocationFormatters'
 
 const DEMO_DESCRIPTION =
-  'Cenário sintético de 30 minutos, a pé, em uma localidade municipal genérica. Não usa respostas do questionário nem representa uma pessoa ou ocorrência.'
+  'Cenário sintético de 30 minutos, a pé, em Brasília, DF. Não usa respostas do questionário nem representa uma pessoa ou ocorrência.'
 
 function GeolocationDemoPreview() {
   const [expanded, setExpanded] = useState(false)
