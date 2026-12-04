@@ -1,6 +1,7 @@
 # Rede Busca
 
 > Tecnologia a serviço da busca por pessoas desaparecidas.
+> link: https://rede-busca.vercel.app/dashboard
 
 ## Sobre o projeto
 
