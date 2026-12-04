@@ -44,8 +44,8 @@ function GeolocationDemoPreview() {
       {expanded && simulationInput && (
         <div id="geolocation-demo-content" className="geolocation-demo-content">
           <GeolocationExplorer
-            city="Campinas"
-            state="SP"
+            city="Brasília"
+            state="DF"
             simulationInput={simulationInput}
             simulationDescription={DEMO_DESCRIPTION}
           />
